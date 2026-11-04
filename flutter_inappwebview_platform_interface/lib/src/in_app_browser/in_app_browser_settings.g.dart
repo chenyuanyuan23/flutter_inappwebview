@@ -203,6 +203,13 @@ class InAppBrowserSettings
   /// 由于网页适配不好，帮助他一下
   bool? isCutTopButtom;
 
+  ///iOS：浏览器临时窗口的根控制器允许方向跟随打开前的前台窗口（App 主页面），不用系统默认
+  ///的「竖 + 左横 + 右横」。默认 false 保持原行为。
+  bool? followHostOrientation;
+
+  ///iOS：页面尺寸变化（折叠屏开合）时按新尺寸重新摆放关闭小白点。默认 false 保持原行为。
+  bool? relayoutCloseButtonOnResize;
+
   ///How the browser window should be added to the main window.
   ///The default value is [WindowType.WINDOW].
   ///
@@ -241,6 +248,8 @@ class InAppBrowserSettings
     this.windowType,
     this.faceOrientation = 'PortraitUp',
     this.isCutTopButtom = false,
+    this.followHostOrientation = false,
+    this.relayoutCloseButtonOnResize = false,
   });
 
   ///Gets a possible [InAppBrowserSettings] instance from a [Map] value.
@@ -302,6 +311,8 @@ class InAppBrowserSettings
     instance.windowAlphaValue = map['windowAlphaValue'];
     instance.faceOrientation = map['faceOrientation'];
     instance.isCutTopButtom = map['isCutTopButtom'];
+    instance.followHostOrientation = map['followHostOrientation'];
+    instance.relayoutCloseButtonOnResize = map['relayoutCloseButtonOnResize'];
 
     return instance;
   }
@@ -341,6 +352,8 @@ class InAppBrowserSettings
       "windowType": windowType?.toNativeValue(),
       "faceOrientation": faceOrientation,
       "isCutTopButtom": isCutTopButtom,
+      "followHostOrientation": followHostOrientation,
+      "relayoutCloseButtonOnResize": relayoutCloseButtonOnResize,
     };
   }
 

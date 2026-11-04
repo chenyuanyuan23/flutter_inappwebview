@@ -62,6 +62,8 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
     var pullToRefreshInitialSettings: [String: Any?] = [:]
     var isHidden = false
     var menuItems: [InAppBrowserMenuItem] = []
+    /// 上次按尺寸摆放小白点时的页面尺寸（见 viewDidLayoutSubviews）。
+    private var lastFloatButtonLayoutSize: CGSize = .zero
     private var webViewLayoutConstraints: [NSLayoutConstraint] = []
 
     public override func loadView() {
@@ -336,6 +338,20 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
         }
     }
     
+    public override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        // 开合折叠屏时页面尺寸变了但方向没变，小白点还停在旧尺寸算出的位置（内屏右上角
+        // 合上后落在外屏右边界外），按新尺寸重新摆一次。
+        guard browserSettings?.relayoutCloseButtonOnResize == true else { return }
+        let size = view.bounds.size
+        guard size != lastFloatButtonLayoutSize else { return }
+        let resized = lastFloatButtonLayoutSize != .zero
+        lastFloatButtonLayoutSize = size
+        if resized, view.window != nil, !isHidden {
+            floatBtn?.restoreVisibility()
+        }
+    }
+
     public func prepareWebView() {
         webView?.settings = webViewSettings
         webView?.prepare()
@@ -595,6 +611,10 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
             window.alpha = 0.0
             window.isHidden = false
             window.makeKeyAndVisible()
+            // 隐藏期间开合过折叠屏时尺寸已变，viewDidLayoutSubviews 那次因隐藏没摆，显示时补一次。
+            if browserSettings?.relayoutCloseButtonOnResize == true {
+                floatBtn?.restoreVisibility()
+            }
             UIView.animate(withDuration: 0.2) {
                 window.alpha = 1.0
                 completion?()

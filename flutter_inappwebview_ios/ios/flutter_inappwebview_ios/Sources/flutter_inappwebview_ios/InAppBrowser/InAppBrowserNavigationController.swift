@@ -8,6 +8,19 @@
 import UIKit
 import Foundation
 
+/// 浏览器临时窗口的根控制器：允许方向取打开前的前台窗口根控制器（App 主页面）的设置。
+/// 普通 UIViewController 默认允许「竖 + 左横 + 右横」：浏览器页收起后、临时窗口释放前，
+/// 系统按它重新取方向，App 锁的竖屏就此失效且之后不会再取回（iPhone Duo 外屏关掉竖屏 H5
+/// 游戏后能横过来）。
+class InAppBrowserHostRootViewController: UIViewController {
+    weak var hostWindow: UIWindow?
+
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        return hostWindow?.rootViewController?.supportedInterfaceOrientations
+            ?? super.supportedInterfaceOrientations
+    }
+}
+
 public class InAppBrowserNavigationController: UINavigationController {
     var tmpWindow: UIWindow?
     var tempshouldAutorotate:Bool?

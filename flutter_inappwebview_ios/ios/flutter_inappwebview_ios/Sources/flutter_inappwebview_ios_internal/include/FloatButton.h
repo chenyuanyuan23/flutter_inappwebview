@@ -29,6 +29,9 @@ typedef void(^floatButtonClickDelegate)(void);
 // 更新按钮位置（根据方向）
 - (void)updatePosition:(BOOL)isLandscape;
 
+// 按当前根视图尺寸重新显示并摆放按钮（iPhone Duo 开合后尺寸变化，见 relayoutCloseButtonOnResize）
+- (void)restoreVisibility;
+
 //显示确认框
 - (void)showConfirmDialog:(NSString*)title
                      text:(NSString*)text

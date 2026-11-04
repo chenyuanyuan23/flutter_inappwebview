@@ -134,7 +134,24 @@ public class InAppBrowserManager: ChannelDelegate {
             tmpWindow = UIWindow(frame: frame)
         }
 
-        let tmpController = UIViewController()
+        // 打开前的前台窗口（App 主页面）；此时临时窗口还没 makeKey，取到的就是主窗口。
+        let previousKeyWindow: UIWindow?
+        if #available(iOS 13.0, *) {
+            previousKeyWindow = UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .flatMap { $0.windows }
+                .first(where: { $0.isKeyWindow })
+        } else {
+            previousKeyWindow = UIApplication.shared.keyWindow
+        }
+        let tmpController: UIViewController
+        if webViewController.browserSettings?.followHostOrientation == true {
+            let hostRoot = InAppBrowserHostRootViewController()
+            hostRoot.hostWindow = previousKeyWindow
+            tmpController = hostRoot
+        } else {
+            tmpController = UIViewController()
+        }
 
         // 安全获取 baseWindowLevel
         let baseWindowLevel: UIWindow.Level

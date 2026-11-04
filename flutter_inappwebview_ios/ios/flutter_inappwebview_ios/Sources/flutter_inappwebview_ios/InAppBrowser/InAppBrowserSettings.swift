@@ -35,6 +35,12 @@ public class InAppBrowserSettings: ISettings<InAppBrowserWebViewController> {
     
     //有些网页适配不好，上下切掉
     var isCutTopButtom = false
+
+    // 临时窗口的根控制器允许方向跟随打开前的前台窗口（见 InAppBrowserHostRootViewController）
+    var followHostOrientation = false
+
+    // 页面尺寸变化（折叠屏开合）时按新尺寸重新摆放小白点
+    var relayoutCloseButtonOnResize = false
     
     override init(){
         super.init()

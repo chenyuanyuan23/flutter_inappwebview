@@ -431,6 +431,23 @@
 }
 
 // 显示关闭小窗口
+- (void)restoreVisibility {
+    if (!_viewPot || !rootView) return;
+
+    _viewPot.hidden = NO;
+    _viewPot.alpha = 1.0;
+    if (_viewPot.superview != rootView) {
+        [rootView addSubview:_viewPot];
+    } else {
+        [rootView bringSubviewToFront:_viewPot];
+    }
+    [rootView setNeedsLayout];
+    [rootView layoutIfNeeded];
+    [self updatePosition:isRotationRight];
+
+    NSLog(@"[FloatButton] restoreVisibility frame:%@", NSStringFromCGRect(_viewPot.frame));
+}
+
 - (void)handleCreateCloseButton:(FlutterMethodCall*)call result:(FlutterResult)result {
     NSDictionary *dict = call.arguments;
     [self createCloseButton:dict];

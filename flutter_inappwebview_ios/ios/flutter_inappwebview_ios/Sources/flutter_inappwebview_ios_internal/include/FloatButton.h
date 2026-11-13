@@ -11,6 +11,11 @@ typedef void(^floatButtonClickDelegate)(void);
 @protocol FloatButtonHost <NSObject>
 - (void)close;
 - (void)updateOrientation;
+@optional
+/// bbtask#28676：宿主接管悬浮按钮关闭时返回 YES（宿主负责最终 close）；未开启接管返回 NO，按原样直接 close。
+- (BOOL)handleFloatCloseByHost;
+/// bbtask#28676：宿主是否已开启接管（只查询，不触发）；开启时确认后不再固定等 0.1s。
+- (BOOL)isFloatCloseDeferredToHost;
 @end
 
 @interface FloatButton : NSObject

@@ -127,6 +127,11 @@ class IOSInAppBrowser extends PlatformInAppBrowser with ChannelController {
           }
         }
         break;
+      case "onFloatCloseRequested":
+        // bbtask#28676：悬浮按钮关闭交给宿主。
+        _debugLog(call.method, call.arguments);
+        eventHandler?.onFloatCloseRequested();
+        break;
       case "onExit":
         _debugLog(call.method, call.arguments);
         _isOpened = false;

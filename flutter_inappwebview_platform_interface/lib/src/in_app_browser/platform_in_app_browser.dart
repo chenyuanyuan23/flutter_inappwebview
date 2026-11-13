@@ -563,6 +563,9 @@ abstract class PlatformInAppBrowserEvents {
   ///- Windows
   void onExit() {}
 
+  ///bbtask#28676：iOS 悬浮按钮确认关闭且宿主开启了接管（setDeferFloatCloseToHost）时触发；宿主负责最终 close()。
+  void onFloatCloseRequested() {}
+
   ///Event fired when the main window is about to close.
   ///
   ///**Officially Supported Platforms/Implementations**:

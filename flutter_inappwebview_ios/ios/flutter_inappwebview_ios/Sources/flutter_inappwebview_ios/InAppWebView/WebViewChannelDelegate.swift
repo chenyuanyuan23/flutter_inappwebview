@@ -189,6 +189,26 @@ public class WebViewChannelDelegate: ChannelDelegate {
                 result(FlutterMethodNotImplemented)
             }
             break
+        case .setFaceOrientation:
+            // bbtask#28676：运行时改游戏窗口方向掩码。
+            if let iabController = webView?.inAppBrowserDelegate as? InAppBrowserWebViewController,
+               let ori = arguments?["orientation"] as? String {
+                iabController.setFaceOrientationAtRuntime(
+                    ori: ori, freeze: (arguments?["freeze"] as? Bool) ?? false)
+                result(true)
+            } else {
+                result(false)
+            }
+            break
+        case .setDeferFloatCloseToHost:
+            // bbtask#28676：悬浮按钮关闭是否交给宿主。
+            if let iabController = webView?.inAppBrowserDelegate as? InAppBrowserWebViewController {
+                iabController.deferFloatCloseToHost = (arguments?["enabled"] as? Bool) ?? false
+                result(true)
+            } else {
+                result(false)
+            }
+            break
         case .show:
             if let iabController = webView?.inAppBrowserDelegate as? InAppBrowserWebViewController {
                 iabController.show {

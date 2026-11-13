@@ -34,6 +34,8 @@ public enum WebViewChannelDelegateMethods: String {
     case close = "close"
     case show = "show"
     case hide = "hide"
+    case setFaceOrientation = "setFaceOrientation"
+    case setDeferFloatCloseToHost = "setDeferFloatCloseToHost"
     case isHidden = "isHidden"
     case getCopyBackForwardList = "getCopyBackForwardList"
     @available(*, deprecated, message: "Use FindInteractionController.findAll instead.")

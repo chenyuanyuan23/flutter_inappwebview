@@ -460,6 +460,12 @@
     //    [dict setValue:callback forKey:@"callback"];
     //    [dict setValue:args forKey:@"args"];
     //    [_methodChannel invokeMethod:@"doCallback" arguments:dict];
+    // bbtask#28676：宿主开启接管时交给宿主（Dart）先转后收；未开启时行为不变。
+    id host = _webCtrl;
+    if ([host respondsToSelector:@selector(handleFloatCloseByHost)] &&
+        [(id<FloatButtonHost>)host handleFloatCloseByHost]) {
+        return;
+    }
     [(id<FloatButtonHost>)_webCtrl close];
 }
 
@@ -519,6 +525,14 @@
         if (strongSelf && otherValue) {
             [(id<FloatButtonHost>)strongSelf->_webCtrl updateOrientation];
             [alert setLandscape:@"0"];
+            // bbtask#28676：宿主接管关闭时不再固定等 0.1s，直接交给宿主先转后收；未接管时原样。
+            id host = strongSelf->_webCtrl;
+            if ([host respondsToSelector:@selector(isFloatCloseDeferredToHost)] &&
+                [(id<FloatButtonHost>)host isFloatCloseDeferredToHost]) {
+                [strongSelf->_viewPot removeFromSuperview];
+                [strongSelf doCallback:callbackIndex args:otherValue];
+                return;
+            }
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1*NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 [strongSelf->_viewPot removeFromSuperview];
                 [strongSelf doCallback:callbackIndex args:otherValue];

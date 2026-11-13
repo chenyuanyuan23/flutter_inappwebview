@@ -43,6 +43,12 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
     }
     
     var tmpWindow: UIWindow?
+    /// bbtask#28676：悬浮按钮关闭是否交给宿主（默认关，关时行为不变）。
+    var deferFloatCloseToHost = false
+    /// bbtask#28676：冻结开启时转屏前截下的游戏页最后一帧（外包黑底），转屏期间反向旋转保持物理朝向不动，直到收起。
+    var freezeSnapshotView: UIView?
+    /// bbtask#28676：冻结期间关掉了 UIKit 动画（让转屏瞬时完成），需在转屏结束或页面消失时恢复。
+    var freezeDisabledAnimations = false
     var id: String = ""
     var plugin: SwiftFlutterPlugin?
     var windowId: Int64?
@@ -328,6 +334,7 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
     }
     
     public override func viewWillDisappear (_ animated: Bool) {
+        restoreAnimationsAfterFreezeIfNeeded()
         super.viewWillDisappear(animated)
     }
     
@@ -338,6 +345,11 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
         }
     }
     
+    public override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        holdFrozenSnapshotDuringTransition(to: size, with: coordinator)
+    }
+
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         // 开合折叠屏时页面尺寸变了但方向没变，小白点还停在旧尺寸算出的位置（内屏右上角
@@ -936,6 +948,88 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
     deinit {
         debugPrint("InAppBrowserWebViewController - dealloc")
         dispose()
+    }
+}
+
+// MARK: - bbtask#28676 先转后收：运行时改方向掩码 + 悬浮按钮关闭交给宿主
+extension InAppBrowserWebViewController {
+    /// 冻结开启时，转屏期间把截图反向旋转，抵消界面旋转（不写死角度，左横右横都由 targetTransform 决定）。
+    /// 转屏动画已关（见 setFaceOrientationAtRuntime），这里的反向变换与界面旋转在同一帧生效，
+    /// 不会出现旋转中途被转动的父视图裁成多边形的帧。
+    func holdFrozenSnapshotDuringTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        guard let holder = freezeSnapshotView else { return }
+        NSLog("[28676] 游戏窗口转屏开始 size=\(NSCoder.string(for: size)) freeze=true animated=\(UIView.areAnimationsEnabled)")
+        let inverse = coordinator.targetTransform.inverted()
+        coordinator.animate(alongsideTransition: { _ in
+            holder.transform = holder.transform.concatenating(inverse)
+            holder.center = CGPoint(x: size.width / 2, y: size.height / 2)
+        }, completion: { [weak self] _ in
+            self?.restoreAnimationsAfterFreezeIfNeeded()
+        })
+    }
+
+    func restoreAnimationsAfterFreezeIfNeeded() {
+        guard freezeDisabledAnimations else { return }
+        freezeDisabledAnimations = false
+        UIView.setAnimationsEnabled(true)
+        NSLog("[28676] 冻结转屏结束，恢复 UIKit 动画")
+    }
+
+    /// 只查询接管开关（FloatButton 据此决定确认后是否还固定等 0.1s）。
+    @objc public func isFloatCloseDeferredToHost() -> Bool {
+        return deferFloatCloseToHost
+    }
+
+    /// 悬浮按钮确认关闭时由 FloatButton 询问；开启接管时通知宿主并返回 true（宿主负责最终 close）。
+    @objc public func handleFloatCloseByHost() -> Bool {
+        guard deferFloatCloseToHost, let channelDelegate = channelDelegate else {
+            return false
+        }
+        NSLog("[28676] FloatButton 关闭交给宿主")
+        channelDelegate.onFloatCloseRequested()
+        return true
+    }
+
+    /// 运行时改游戏控制器与导航控制器的方向掩码（ori 取值同 faceOrientation 设置），并请求系统按新掩码转屏。
+    public func setFaceOrientationAtRuntime(ori: String, freeze: Bool = false) {
+        // 冻结：截下游戏页当前画面放进游戏页自己的视图（下面垫黑底，截成空白时最坏等于原来的黑），
+        // 转屏时在 viewWillTransition 里反向旋转保持物理朝向不动；随游戏窗口一起移除。
+        // 确认弹窗由 FloatButton 另行 present，不在本视图层级里，不会被截进来。
+        if freeze, freezeSnapshotView == nil {
+            if let snap = view.snapshotView(afterScreenUpdates: false) {
+                let holder = UIView(frame: view.bounds)
+                holder.backgroundColor = .black
+                holder.isUserInteractionEnabled = false
+                snap.frame = holder.bounds
+                holder.addSubview(snap)
+                view.addSubview(holder)
+                freezeSnapshotView = holder
+                // 转屏动画期间父视图跟着转、会把截图裁成多边形；关掉动画让转屏瞬时完成。
+                if UIView.areAnimationsEnabled {
+                    UIView.setAnimationsEnabled(false)
+                    freezeDisabledAnimations = true
+                }
+                NSLog("[28676] 冻结游戏页最后一帧 size=\(NSCoder.string(for: view.bounds.size))")
+            } else {
+                // 截不到就照常先转后收（会有短黑），不再加其他兜底。
+                NSLog("[28676] 冻结游戏页失败（snapshotView 为空）")
+            }
+        }
+        setUIInterfaceOrientation(ori: ori)
+        let mask = faceOrientation
+        if let navController = navigationController as? InAppBrowserNavigationController {
+            navController.tempOrienta = mask
+        }
+        if #available(iOS 16.0, *) {
+            setNeedsUpdateOfSupportedInterfaceOrientations()
+            navigationController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+            if let scene = view.window?.windowScene {
+                scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in
+                    NSLog("[28676] 游戏窗口转屏请求失败: \(error.localizedDescription)")
+                }
+            }
+        }
+        NSLog("[28676] 游戏窗口方向掩码改为 \(ori) mask=\(mask.rawValue)")
     }
 }
 

@@ -347,6 +347,9 @@ class InAppBrowser implements PlatformInAppBrowserEvents {
   void onExit() {}
 
   @override
+  void onFloatCloseRequested() {}
+
+  @override
   void onExitFullscreen() {}
 
   @override

@@ -210,6 +210,9 @@ class InAppBrowserSettings
   ///iOS：页面尺寸变化（折叠屏开合）时按新尺寸重新摆放关闭小白点。默认 false 保持原行为。
   bool? relayoutCloseButtonOnResize;
 
+  ///iOS：游戏配置「横屏=1、强制横屏=0」时，竖窗口里把网页、小白点、自画确认框放进同一个转 ±90° 的容器（窗口本身不转）。默认 false 保持原行为。
+  bool? rotateContentToLandscape;
+
   ///How the browser window should be added to the main window.
   ///The default value is [WindowType.WINDOW].
   ///
@@ -250,6 +253,7 @@ class InAppBrowserSettings
     this.isCutTopButtom = false,
     this.followHostOrientation = false,
     this.relayoutCloseButtonOnResize = false,
+    this.rotateContentToLandscape = false,
   });
 
   ///Gets a possible [InAppBrowserSettings] instance from a [Map] value.
@@ -313,6 +317,7 @@ class InAppBrowserSettings
     instance.isCutTopButtom = map['isCutTopButtom'];
     instance.followHostOrientation = map['followHostOrientation'];
     instance.relayoutCloseButtonOnResize = map['relayoutCloseButtonOnResize'];
+    instance.rotateContentToLandscape = map['rotateContentToLandscape'];
 
     return instance;
   }
@@ -354,6 +359,7 @@ class InAppBrowserSettings
       "isCutTopButtom": isCutTopButtom,
       "followHostOrientation": followHostOrientation,
       "relayoutCloseButtonOnResize": relayoutCloseButtonOnResize,
+      "rotateContentToLandscape": rotateContentToLandscape,
     };
   }
 

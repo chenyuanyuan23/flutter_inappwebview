@@ -16,6 +16,10 @@ typedef void(^floatButtonClickDelegate)(void);
 - (BOOL)handleFloatCloseByHost;
 /// bbtask#28676：宿主是否已开启接管（只查询，不触发）；开启时确认后不再固定等 0.1s。
 - (BOOL)isFloatCloseDeferredToHost;
+/// bbtask#30189：网页被转成横着（竖窗口里转 ±90° 容器）时返回 YES；宿主没开该功能返回 NO。
+- (BOOL)isContentRotatedToLandscape;
+/// bbtask#30189：小白点、自画确认框的父视图；开启转容器时返回容器，否则返回宿主的 view。
+- (UIView *)floatButtonContainerView;
 @end
 
 @interface FloatButton : NSObject

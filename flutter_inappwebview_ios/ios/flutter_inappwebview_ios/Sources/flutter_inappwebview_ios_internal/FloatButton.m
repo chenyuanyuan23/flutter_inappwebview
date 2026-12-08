@@ -7,6 +7,128 @@
 #import "UIAlertController+viewc.h"
 
 
+// bbtask#30189：转容器里的自画确认框（外观照系统框：黑 0.4 吞触摸，270 宽圆角 14 模糊底，标题粗 17，正文 13，取消/确定各占一半 44 高）。
+@interface SLK30189ConfirmView : UIView
+@property (nonatomic, copy) void (^onConfirm)(void);
+@property (nonatomic, copy) void (^onCancel)(void);
+- (instancetype)initWithFrame:(CGRect)frame title:(NSString *)title text:(NSString *)text cancleText:(NSString *)cancleText confirmText:(NSString *)confirmText;
+@end
+
+@implementation SLK30189ConfirmView {
+    UIVisualEffectView *_card;
+    UILabel *_titleLabel;
+    UILabel *_textLabel;
+    UIView *_hLine;
+    UIView *_vLine;
+    UIButton *_cancelBtn;
+    UIButton *_confirmBtn;
+}
+
+static NSString *SLK30189Str(id v) {
+    return [v isKindOfClass:[NSString class]] ? v : @"";
+}
+
+- (instancetype)initWithFrame:(CGRect)frame title:(NSString *)title text:(NSString *)text cancleText:(NSString *)cancleText confirmText:(NSString *)confirmText {
+    if (self = [super initWithFrame:frame]) {
+        self.backgroundColor = [UIColor colorWithWhite:0 alpha:0.4];
+        self.accessibilityViewIsModal = YES;
+
+        UIBlurEffectStyle style = UIBlurEffectStyleExtraLight;
+        if (@available(iOS 13.0, *)) {
+            style = UIBlurEffectStyleSystemThickMaterial;
+        }
+        _card = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:style]];
+        _card.layer.cornerRadius = 14;
+        _card.clipsToBounds = YES;
+        [self addSubview:_card];
+
+        UIColor *labelColor = [UIColor blackColor];
+        UIColor *lineColor = [UIColor colorWithWhite:0.5 alpha:0.4];
+        if (@available(iOS 13.0, *)) {
+            labelColor = [UIColor labelColor];
+            lineColor = [UIColor separatorColor];
+        }
+        _titleLabel = [[UILabel alloc] init];
+        _titleLabel.text = SLK30189Str(title);
+        _titleLabel.font = [UIFont boldSystemFontOfSize:17];
+        _titleLabel.textColor = labelColor;
+        _titleLabel.textAlignment = NSTextAlignmentCenter;
+        _titleLabel.numberOfLines = 0;
+        [_card.contentView addSubview:_titleLabel];
+
+        _textLabel = [[UILabel alloc] init];
+        _textLabel.text = SLK30189Str(text);
+        _textLabel.font = [UIFont systemFontOfSize:13];
+        _textLabel.textColor = labelColor;
+        _textLabel.textAlignment = NSTextAlignmentCenter;
+        _textLabel.numberOfLines = 0;
+        [_card.contentView addSubview:_textLabel];
+
+        _hLine = [[UIView alloc] init];
+        _hLine.backgroundColor = lineColor;
+        [_card.contentView addSubview:_hLine];
+        _vLine = [[UIView alloc] init];
+        _vLine.backgroundColor = lineColor;
+        [_card.contentView addSubview:_vLine];
+
+        _cancelBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+        [_cancelBtn setTitle:SLK30189Str(cancleText) forState:UIControlStateNormal];
+        _cancelBtn.titleLabel.font = [UIFont systemFontOfSize:17];
+        [_cancelBtn addTarget:self action:@selector(cancelAction) forControlEvents:UIControlEventTouchUpInside];
+        [_card.contentView addSubview:_cancelBtn];
+
+        _confirmBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+        [_confirmBtn setTitle:SLK30189Str(confirmText) forState:UIControlStateNormal];
+        _confirmBtn.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+        [_confirmBtn addTarget:self action:@selector(confirmAction) forControlEvents:UIControlEventTouchUpInside];
+        [_card.contentView addSubview:_confirmBtn];
+    }
+    return self;
+}
+
+- (void)cancelAction {
+    void (^cb)(void) = self.onCancel;
+    self.onCancel = nil;
+    self.onConfirm = nil;
+    if (cb) cb();
+}
+
+- (void)confirmAction {
+    void (^cb)(void) = self.onConfirm;
+    self.onConfirm = nil;
+    self.onCancel = nil;
+    if (cb) cb();
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    const CGFloat cardW = 270, pad = 20, btnH = 44;
+    CGFloat innerW = cardW - pad * 2;
+    CGSize ts = [_titleLabel sizeThatFits:CGSizeMake(innerW, CGFLOAT_MAX)];
+    CGSize xs = [_textLabel sizeThatFits:CGSizeMake(innerW, CGFLOAT_MAX)];
+    CGFloat y = pad;
+    _titleLabel.frame = CGRectMake(pad, y, innerW, ceil(ts.height));
+    y += ceil(ts.height);
+    if (_textLabel.text.length > 0) {
+        y += 4;
+        _textLabel.frame = CGRectMake(pad, y, innerW, ceil(xs.height));
+        y += ceil(xs.height);
+    } else {
+        _textLabel.frame = CGRectZero;
+    }
+    y += pad;
+    _hLine.frame = CGRectMake(0, y, cardW, 0.5);
+    _cancelBtn.frame = CGRectMake(0, y + 0.5, cardW / 2, btnH);
+    _confirmBtn.frame = CGRectMake(cardW / 2, y + 0.5, cardW / 2, btnH);
+    _vLine.frame = CGRectMake(cardW / 2 - 0.25, y + 0.5, 0.5, btnH);
+    CGFloat cardH = y + 0.5 + btnH;
+    _card.bounds = CGRectMake(0, 0, cardW, cardH);
+    _card.center = CGPointMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds));
+}
+
+@end
+
+
 @implementation FloatButton {
     UIViewController *_webCtrl;
     UIView *rootView;
@@ -25,9 +147,33 @@
     //是否横屏
     BOOL isRotationRight;
     OrientationListener *listener;
+
+    // bbtask#30189：自画确认框（转容器里用，随容器同向）
+    UIView *_confirmOverlay;
+}
+
+// bbtask#30189：取小白点/自画框的父视图（宿主开了转容器=容器，否则=webCtrl.view，原行为）。
+- (UIView *)currentRootView {
+    id host = _webCtrl;
+    if ([host respondsToSelector:@selector(floatButtonContainerView)]) {
+        UIView *v = [(id<FloatButtonHost>)host floatButtonContainerView];
+        if (v) {
+            return v;
+        }
+    }
+    return _webCtrl.view;
+}
+
+// 小白点是否挂在转容器里（容器坐标按「横向」摆，不读 isRotationRight）。
+- (BOOL)inBoxMode {
+    return rootView != nil && _webCtrl.view != nil && rootView != _webCtrl.view;
 }
 
 - (CGFloat)resolvedTopSafeInset {
+    // bbtask#30189：转容器里安全区取 0（只留 8 边距）。
+    if ([self inBoxMode]) {
+        return 0;
+    }
     CGFloat topInset = 0;
 
     if (@available(iOS 11.0, *)) {
@@ -66,6 +212,10 @@
 }
 
 - (CGFloat)resolvedLeftSafeInset {
+    // bbtask#30189：转容器里安全区取 0（只留 8 边距）。
+    if ([self inBoxMode]) {
+        return 0;
+    }
     CGFloat leftInset = 0;
 
     if (@available(iOS 11.0, *)) {
@@ -79,6 +229,10 @@
 }
 
 - (CGFloat)resolvedRightSafeInset {
+    // bbtask#30189：转容器里安全区取 0（只留 8 边距）。
+    if ([self inBoxMode]) {
+        return 0;
+    }
     CGFloat rightInset = 0;
 
     if (@available(iOS 11.0, *)) {
@@ -92,6 +246,10 @@
 }
 
 - (CGFloat)resolvedBottomSafeInset {
+    // bbtask#30189：转容器里安全区取 0（只留 8 边距）。
+    if ([self inBoxMode]) {
+        return 0;
+    }
     CGFloat bottomInset = 0;
 
     if (@available(iOS 11.0, *)) {
@@ -176,7 +334,7 @@
     topMargin = MAX(halfH + edgePadding, [self portraitButtonY] + halfH);
 
     CGFloat reservedBottom = MAX([self resolvedBottomSafeInset], edgePadding);
-    if (!isRotationRight) {
+    if (!isRotationRight && ![self inBoxMode]) {
         reservedBottom = MAX(reservedBottom, (CGFloat)kTabBarHeight(_webCtrl));
     }
     bottomMargin = CGRectGetHeight(bounds) - halfH - reservedBottom;
@@ -227,6 +385,7 @@
 
 - (void)addFloatButton
 {
+    rootView = [self currentRootView];
     CGFloat y = [self portraitButtonY];
     CGRect bounds = [self resolvedRootBounds];
     CGFloat screenW = CGRectGetWidth(bounds);
@@ -277,7 +436,10 @@
     [_viewPot addSubview:label];
     
     //    NSLog(@"++++=====+++++++getOrientation:%@ 使用传入配置", [UIApplication sharedApplication].statusBarOrientation);
-    if (@available(iOS 16.0, *)) {
+    if ([self inBoxMode]) {
+        // bbtask#30189：转容器里，小白点摆在容器坐标左侧中间、正着（容器已和游戏同向），不读 isRotationRight / iOS 版本。
+        [self placeInBox];
+    } else if (@available(iOS 16.0, *)) {
         //    switch ([UIApplication sharedApplication].statusBarOrientation) {
         //        case UIInterfaceOrientationLandscapeRight:
         //        case UIInterfaceOrientationLandscapeLeft:
@@ -345,6 +507,14 @@
     //    self.titleView = view;
 }
 
+// bbtask#30189：容器坐标「左侧中间」摆小白点，transform=Identity。
+- (void)placeInBox {
+    CGRect bounds = [self resolvedRootBounds];
+    _viewPot.transform = CGAffineTransformIdentity;
+    _viewPot.frame = CGRectMake([self landscapeLeftButtonX], (CGRectGetHeight(bounds) / 2.0) - 16, 32, 32);
+    SLK30189Log([NSString stringWithFormat:@"[30189] float in box x=%.0f y=%.0f box=%.0fx%.0f", CGRectGetMinX(_viewPot.frame), CGRectGetMinY(_viewPot.frame), CGRectGetWidth(bounds), CGRectGetHeight(bounds)]);
+}
+
 - (void)createCloseButton:(NSDictionary*)dict {
     id callbackIndex = dict[@"callback"];
     NSString *title = [dict objectForKey:@"title"];
@@ -401,12 +571,24 @@
         pathRef = NULL;
     }
     _onFloatButtonClick = nil;
+    [_confirmOverlay removeFromSuperview];
+    _confirmOverlay = nil;
 }
 
 /// 更新按钮位置（根据方向变化）
 - (void)updatePosition:(BOOL)isLandscape {
     if (!_viewPot) return;
 
+    rootView = [self currentRootView];
+    if ([self inBoxMode]) {
+        // bbtask#30189：转容器里不看外部传入的横竖，固定摆容器左侧中间。
+        [self updatePangestureRect];
+        [self placeInBox];
+        [self updatePangestureRect];
+        [self clampFloatButtonToVisibleArea];
+        NSLog(@"[FloatButton] updatePosition: 转容器");
+        return;
+    }
     isRotationRight = isLandscape;
     [self updatePangestureRect];
 
@@ -432,6 +614,7 @@
 
 // 显示关闭小窗口
 - (void)restoreVisibility {
+    rootView = [self currentRootView];
     if (!_viewPot || !rootView) return;
 
     _viewPot.hidden = NO;
@@ -440,6 +623,9 @@
         [rootView addSubview:_viewPot];
     } else {
         [rootView bringSubviewToFront:_viewPot];
+    }
+    if (_confirmOverlay.superview) {
+        [rootView bringSubviewToFront:_confirmOverlay];
     }
     [rootView setNeedsLayout];
     [rootView layoutIfNeeded];
@@ -503,6 +689,35 @@
 //    return UIInterfaceOrientationLandscapeRight;
 //}
 
+// 确认：原 showConfirmDialog 里确定按钮的处理，系统框与自画框共用。
+- (void)confirmTapped:(id)callbackIndex otherValue:(id)otherValue {
+    if (otherValue) {
+        // bbtask#30189：点确定即禁小白点，防连点；放在确定分支内，确定但不退出时才不会永久点不了。
+        _viewPot.userInteractionEnabled = NO;
+        [(id<FloatButtonHost>)_webCtrl updateOrientation];
+        // bbtask#28676：宿主接管关闭时不再固定等 0.1s，直接交给宿主先转后收；未接管时原样。
+        id host = _webCtrl;
+        if ([host respondsToSelector:@selector(isFloatCloseDeferredToHost)] &&
+            [(id<FloatButtonHost>)host isFloatCloseDeferredToHost]) {
+            [_viewPot removeFromSuperview];
+            [self doCallback:callbackIndex args:otherValue];
+            return;
+        }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1*NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [self->_viewPot removeFromSuperview];
+            [self doCallback:callbackIndex args:otherValue];
+        });
+    }
+}
+
+// 取消：原 showConfirmDialog 里取消按钮的处理。
+- (void)cancelTapped:(id)callbackIndex cancleValue:(id)cancleValue {
+    if (cancleValue) {
+        [self doCallback:callbackIndex args:cancleValue];
+        [_viewPot removeFromSuperview];
+    }
+}
+
 // 弹出确认窗口
 - (void)showConfirmDialog:(NSString*)title
                      text:(NSString*)text
@@ -512,40 +727,79 @@
               cancleValue:(id)cancleValue
                otherValue:(id)otherValue
 {
+    // bbtask#30189：网页被转成横着（转容器）且当前没有别的弹层时，用容器里的自画框（随容器与游戏同向，窗口不转）；其余走系统框。
+    id host = _webCtrl;
+    BOOL hostRotated = [host respondsToSelector:@selector(isContentRotatedToLandscape)] &&
+                       [(id<FloatButtonHost>)host isContentRotatedToLandscape];
+    BOOL presented = _webCtrl.navigationController.presentedViewController != nil;
+    BOOL useRotated = hostRotated && !presented && [self inBoxMode];
+    SLK30189Log([NSString stringWithFormat:@"[30189] confirm style=%@ rot=%d presented=%d", useRotated ? @"rotated" : @"system", hostRotated, presented]);
+    if (useRotated) {
+        [self showRotatedConfirm:title text:text cancleText:cancleText confirmText:confirmText callbackIndex:callbackIndex cancleValue:cancleValue otherValue:otherValue];
+        return;
+    }
+
     // 初始化对话框
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:text preferredStyle:UIAlertControllerStyleAlert];
     // bbtask#30189：弹框方向由 UIAlertController+viewc 跟随当前界面方向，这里不再指定。
+    
     __weak typeof(self) weakSelf = self;
     [alert addAction:[UIAlertAction actionWithTitle:confirmText style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
         __strong typeof(self) strongSelf = weakSelf;
         if (strongSelf && otherValue) {
-            // bbtask#30189：点确定即禁小白点，防连点；放在确定分支内，确定但不退出时才不会永久点不了。
-            strongSelf->_viewPot.userInteractionEnabled = NO;
-            [(id<FloatButtonHost>)strongSelf->_webCtrl updateOrientation];
-            // bbtask#28676：宿主接管关闭时不再固定等 0.1s，直接交给宿主先转后收；未接管时原样。
-            id host = strongSelf->_webCtrl;
-            if ([host respondsToSelector:@selector(isFloatCloseDeferredToHost)] &&
-                [(id<FloatButtonHost>)host isFloatCloseDeferredToHost]) {
-                [strongSelf->_viewPot removeFromSuperview];
-                [strongSelf doCallback:callbackIndex args:otherValue];
-                return;
-            }
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1*NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                [strongSelf->_viewPot removeFromSuperview];
-                [strongSelf doCallback:callbackIndex args:otherValue];
-            });
+            [strongSelf confirmTapped:callbackIndex otherValue:otherValue];
         }
     }]];
     
     [alert addAction:[UIAlertAction actionWithTitle:cancleText style:UIAlertActionStyleCancel handler:^(UIAlertAction *action){
         __strong typeof(self) strongSelf = weakSelf;
         if (strongSelf && cancleValue) {
-            [strongSelf doCallback:callbackIndex args:cancleValue];
-            [strongSelf->_viewPot removeFromSuperview];
+            [strongSelf cancelTapped:callbackIndex cancleValue:cancleValue];
         }
     }]];
     // 弹出对话框
     [[self topMostController] presentViewController:alert animated:true completion:nil];
+}
+
+// bbtask#30189：容器里的自画确认框。
+- (void)showRotatedConfirm:(NSString*)title
+                      text:(NSString*)text
+                cancleText:(NSString*)cancleText
+               confirmText:(NSString*)confirmText
+             callbackIndex:(id)callbackIndex
+               cancleValue:(id)cancleValue
+                otherValue:(id)otherValue
+{
+    if (_confirmOverlay.superview) {
+        return; // 不重复弹
+    }
+    SLK30189ConfirmView *overlay = [[SLK30189ConfirmView alloc] initWithFrame:rootView.bounds
+                                                                         title:title
+                                                                          text:text
+                                                                    cancleText:cancleText
+                                                                   confirmText:confirmText];
+    overlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    __weak typeof(self) weakSelf = self;
+    __weak SLK30189ConfirmView *weakOverlay = overlay;
+    overlay.onConfirm = ^{
+        SLK30189Log(@"[30189] rotated confirm tap=confirm");
+        [weakOverlay removeFromSuperview]; // 先同步移除再调方法
+        __strong typeof(self) strongSelf = weakSelf;
+        if (strongSelf && otherValue) {
+            [strongSelf confirmTapped:callbackIndex otherValue:otherValue];
+        }
+    };
+    overlay.onCancel = ^{
+        SLK30189Log(@"[30189] rotated confirm tap=cancel");
+        [weakOverlay removeFromSuperview];
+        __strong typeof(self) strongSelf = weakSelf;
+        if (strongSelf && cancleValue) {
+            [strongSelf cancelTapped:callbackIndex cancleValue:cancleValue];
+        }
+    };
+    _confirmOverlay = overlay;
+    [rootView addSubview:overlay];
+    UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, overlay);
 }
 
 @end

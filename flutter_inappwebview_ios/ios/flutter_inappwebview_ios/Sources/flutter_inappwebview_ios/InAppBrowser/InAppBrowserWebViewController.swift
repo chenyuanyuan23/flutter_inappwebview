@@ -72,6 +72,19 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
     private var lastFloatButtonLayoutSize: CGSize = .zero
     private var webViewLayoutConstraints: [NSLayoutConstraint] = []
 
+    // MARK: bbtask#30189 横屏=1/强制=0：竖窗口里把网页+小白点+自画框放进同一个转 ±90° 的容器
+    /// 旋转容器。只在 loadView 且设置 rotateContentToLandscape 为 true 时建一次；nil=总开关关，下面所有新逻辑都不走。
+    var rotationContainer: UIView?
+    /// 当前网页是否被转了（窗口竖=转，窗口本就横=不转）。
+    var contentRotated = false
+    /// 转的方向：+π/2（Home 在右拿）、-π/2（Home 在左拿），初值 +π/2。
+    var rotationAngle: CGFloat = .pi / 2
+    /// 自己的页面尺寸记录，不复用 lastFloatButtonLayoutSize。
+    var lastRotationLayoutSize: CGSize = .zero
+    var lastRotationLogKey = ""
+    var isTrackingDeviceOrientation = false
+    var webLoadingObservation: NSKeyValueObservation?
+
     public override func loadView() {
         guard let plugin = plugin, let registrar = plugin.registrar else {
             return
@@ -129,9 +142,13 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
         
         view = UIView()
         let isCutTopButtom:Bool = (browserSettings?.isCutTopButtom)! // 是否裁切
-        setupWebViewLayout(isCutTopButtom: isCutTopButtom)
-        
-        view.insertSubview(progressBar, aboveSubview: webView)
+        if browserSettings?.rotateContentToLandscape == true {
+            // bbtask#30189：总开关。设置为 true 才建容器；网页和进度条都放进容器。
+            setupRotationContainer(webView: webView, isCutTopButtom: isCutTopButtom)
+        } else {
+            setupWebViewLayout(isCutTopButtom: isCutTopButtom)
+            view.insertSubview(progressBar, aboveSubview: webView)
+        }
     }
 
     private func setupWebViewLayout(isCutTopButtom: Bool) {
@@ -151,16 +168,38 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
         NSLayoutConstraint.deactivate(webViewLayoutConstraints)
         webViewLayoutConstraints.removeAll()
 
-        for constraint in view.constraints {
+        // bbtask#30189：容器在时网页贴容器（容器按横向坐标），否则贴 view（原逻辑）。
+        let host: UIView = rotationContainer ?? view
+        for constraint in host.constraints {
             if constraint.firstItem as? UIView == webView || constraint.secondItem as? UIView == webView {
-                view.removeConstraint(constraint)
+                host.removeConstraint(constraint)
             }
         }
 
         let isCutTopButtom = browserSettings?.isCutTopButtom ?? false
         webView.translatesAutoresizingMaskIntoConstraints = false
 
-        if #available(iOS 11.0, *), isCutTopButtom {
+        if rotationContainer != nil {
+            var leftInset: CGFloat = 0
+            var rightInset: CGFloat = 0
+            if #available(iOS 11.0, *), isCutTopButtom {
+                let si = view.safeAreaInsets
+                if contentRotated {
+                    // 竖窗口的 top/bottom 变成容器的左右：+90° 时左=top、右=bottom，-90° 反过来。
+                    leftInset = rotationAngle > 0 ? si.top : si.bottom
+                    rightInset = rotationAngle > 0 ? si.bottom : si.top
+                } else {
+                    leftInset = si.left
+                    rightInset = si.right
+                }
+            }
+            webViewLayoutConstraints = [
+                webView.topAnchor.constraint(equalTo: host.topAnchor),
+                webView.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: leftInset),
+                webView.bottomAnchor.constraint(equalTo: host.bottomAnchor),
+                webView.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -rightInset)
+            ]
+        } else if #available(iOS 11.0, *), isCutTopButtom {
             let safeAreaInsets = view.safeAreaInsets
             let isLandscape = isLandscapeOverride ?? isCurrentLandscape()
 
@@ -209,9 +248,10 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
         if #available(iOS 9.0, *) {
             updateWebViewLayoutConstraints()
 
-            progressBar.topAnchor.constraint(equalTo: self.view.topAnchor, constant: 0.0).isActive = true
-            progressBar.leadingAnchor.constraint(equalTo: self.view.leadingAnchor, constant: 0.0).isActive = true
-            progressBar.trailingAnchor.constraint(equalTo: self.view.trailingAnchor, constant: 0.0).isActive = true
+            let progressHost: UIView = rotationContainer ?? self.view
+            progressBar.topAnchor.constraint(equalTo: progressHost.topAnchor, constant: 0.0).isActive = true
+            progressBar.leadingAnchor.constraint(equalTo: progressHost.leadingAnchor, constant: 0.0).isActive = true
+            progressBar.trailingAnchor.constraint(equalTo: progressHost.trailingAnchor, constant: 0.0).isActive = true
         } else {
             if let webView = webView {
                 view.addConstraints([
@@ -275,6 +315,9 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
 
         if browserSettings?.isCutTopButtom ?? false {
             updateWebViewLayoutConstraints()
+        }
+        if rotationContainer != nil {
+            layoutRotationContainer(reason: "layout")
         }
     }
     
@@ -348,10 +391,19 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
     public override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
         holdFrozenSnapshotDuringTransition(to: size, with: coordinator)
+        if rotationContainer != nil {
+            coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                self?.layoutRotationContainer(reason: "transition")
+            }
+        }
     }
 
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        // bbtask#30189：转容器重算放在下面「按尺寸摆小白点」的提前返回之前，否则没开 relayoutCloseButtonOnResize 时进不来。
+        if rotationContainer != nil {
+            layoutRotationContainer(reason: "layout")
+        }
         // 开合折叠屏时页面尺寸变了但方向没变，小白点还停在旧尺寸算出的位置（内屏右上角
         // 合上后落在外屏右边界外），按新尺寸重新摆一次。
         guard browserSettings?.relayoutCloseButtonOnResize == true else { return }
@@ -924,12 +976,14 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
     }
     
     public func dispose() {
+        stopRotationTracking()
         channelDelegate?.onExit()
         channelDelegate?.dispose()
         channelDelegate = nil
         webView?.dispose()
         webView?.removeFromSuperview()
         webView = nil
+        rotationContainer = nil
         view = nil
         if previousStatusBarStyle != -1, let statusBarStyle = UIStatusBarStyle(rawValue: previousStatusBarStyle) {
             UIApplication.shared.statusBarStyle = statusBarStyle
@@ -1030,6 +1084,184 @@ extension InAppBrowserWebViewController {
             }
         }
         NSLog("[28676] 游戏窗口方向掩码改为 \(ori) mask=\(mask.rawValue)")
+    }
+}
+
+// MARK: - bbtask#30189 横屏=1/强制=0：竖窗口里网页+小白点+自画框同转一个 ±90° 容器
+extension InAppBrowserWebViewController {
+    /// 日志出口：NSLog + 运行时找 SLKQaLog 的 +append:（进 QA 日志）。
+    func log30189(_ line: String) {
+        NSLog("%@", line)
+        if let cls = NSClassFromString("SLKQaLog") as AnyObject? {
+            let sel = NSSelectorFromString("append:")
+            if cls.responds(to: sel) {
+                _ = cls.perform(sel, with: line)
+            }
+        }
+    }
+
+    /// 只在 loadView 里设置 rotateContentToLandscape 为 true 时调用：建容器、挂方向通知、挂加载完成回读。
+    func setupRotationContainer(webView: InAppWebView, isCutTopButtom: Bool) {
+        let container = UIView()
+        container.backgroundColor = .clear
+        view.addSubview(container)
+        rotationContainer = container
+        container.addSubview(webView)
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        container.insertSubview(progressBar, aboveSubview: webView)
+        if isCutTopButtom {
+            view.backgroundColor = .black
+        }
+
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        isTrackingDeviceOrientation = true
+        NotificationCenter.default.addObserver(self, selector: #selector(rotationDeviceOrientationChanged),
+                                               name: UIDevice.orientationDidChangeNotification, object: nil)
+        _ = refreshRotationAngleFromDevice()
+
+        webLoadingObservation = webView.observe(\.isLoading, options: [.new]) { [weak self] _, change in
+            if change.newValue == false {
+                self?.scheduleWebViewportReadback(reason: "loaded", delay: 0.1)
+            }
+        }
+
+        updateWebViewLayoutConstraints()
+        layoutRotationContainer(reason: "load")
+    }
+
+    func stopRotationTracking() {
+        webLoadingObservation?.invalidate()
+        webLoadingObservation = nil
+        if isTrackingDeviceOrientation {
+            isTrackingDeviceOrientation = false
+            NotificationCenter.default.removeObserver(self, name: UIDevice.orientationDidChangeNotification, object: nil)
+            UIDevice.current.endGeneratingDeviceOrientationNotifications()
+        }
+    }
+
+    /// 读设备方向：Home 在右（LandscapeLeft）→ +π/2，Home 在左（LandscapeRight）→ -π/2，其它保持上次。返回角度是否变了。
+    func refreshRotationAngleFromDevice() -> Bool {
+        var newAngle = rotationAngle
+        switch UIDevice.current.orientation {
+        case .landscapeLeft: newAngle = .pi / 2
+        case .landscapeRight: newAngle = -.pi / 2
+        default: break
+        }
+        if newAngle != rotationAngle {
+            rotationAngle = newAngle
+            return true
+        }
+        return false
+    }
+
+    @objc func rotationDeviceOrientationChanged() {
+        guard rotationContainer != nil else { return }
+        if refreshRotationAngleFromDevice() {
+            layoutRotationContainer(reason: "device")
+        }
+    }
+
+    /// 摆容器：窗口竖=转（bounds=长边×短边，transform=±90°），窗口本就横=不转（angle 0）。
+    /// 左右翻只改 transform，bounds 不变（网页不重排）。变化才改、才打日志。
+    func layoutRotationContainer(reason: String) {
+        guard let container = rotationContainer else { return }
+        let vb = view.bounds
+        let rotated = !isCurrentLandscape()
+        let wasRotated = contentRotated
+        contentRotated = rotated
+        var changed = (wasRotated != rotated)
+        if vb.width > 0, vb.height > 0 {
+            let long = max(vb.width, vb.height)
+            let short = min(vb.width, vb.height)
+            let newBounds = rotated ? CGRect(x: 0, y: 0, width: long, height: short)
+                                    : CGRect(origin: .zero, size: vb.size)
+            let newCenter = CGPoint(x: vb.midX, y: vb.midY)
+            let newTransform = CGAffineTransform(rotationAngle: rotated ? rotationAngle : 0)
+            if container.bounds != newBounds { container.bounds = newBounds; changed = true }
+            if container.center != newCenter { container.center = newCenter }
+            if container.transform != newTransform { container.transform = newTransform; changed = true }
+            if changed {
+                if browserSettings?.isCutTopButtom ?? false { updateWebViewLayoutConstraints() }
+                container.setNeedsLayout()
+                container.layoutIfNeeded()
+            }
+        }
+        let sizeChanged = (vb.size != lastRotationLayoutSize)
+        lastRotationLayoutSize = vb.size
+        let logged = logRotationState(reason: reason)
+        if logged || (changed && sizeChanged) {
+            scheduleWebViewportReadback(reason: reason, delay: 0.35)
+        }
+        if changed, !isHidden {
+            // 容器尺寸/转向变了，小白点按容器坐标重摆。
+            floatBtn?.restoreVisibility()
+        }
+    }
+
+    func deviceOrientationName() -> String {
+        switch UIDevice.current.orientation {
+        case .unknown: return "unknown"
+        case .portrait: return "portrait"
+        case .portraitUpsideDown: return "portraitUpsideDown"
+        case .landscapeLeft: return "landscapeLeft"
+        case .landscapeRight: return "landscapeRight"
+        case .faceUp: return "faceUp"
+        case .faceDown: return "faceDown"
+        @unknown default: return "other"
+        }
+    }
+
+    func sizeText(_ s: CGSize) -> String {
+        return "\(Int(s.width.rounded()))x\(Int(s.height.rounded()))"
+    }
+
+    /// 「[30189] content rotate …」，变化才打；返回是否打了。
+    @discardableResult
+    func logRotationState(reason: String) -> Bool {
+        guard let container = rotationContainer else { return false }
+        let angleDeg = contentRotated ? Int((rotationAngle * 180 / .pi).rounded()) : 0
+        var safe = UIEdgeInsets.zero
+        if #available(iOS 11.0, *) { safe = view.safeAreaInsets }
+        let webSize = webView?.frame.size ?? .zero
+        let cut = (browserSettings?.isCutTopButtom ?? false) ? 1 : 0
+        let key = "on=\(contentRotated ? 1 : 0) angle=\(angleDeg) dev=\(deviceOrientationName()) view=\(sizeText(view.bounds.size)) box=\(sizeText(container.bounds.size)) web=\(sizeText(webSize)) safe=\(Int(safe.top)),\(Int(safe.left)),\(Int(safe.bottom)),\(Int(safe.right)) cut=\(cut)"
+        if key == lastRotationLogKey { return false }
+        lastRotationLogKey = key
+        log30189("[30189] content rotate \(key) reason=\(reason)")
+        return true
+    }
+
+    /// N4：回读网页自己看到的视口，打「[30189] web viewport …」。
+    func scheduleWebViewportReadback(reason: String, delay: TimeInterval) {
+        guard rotationContainer != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            self?.readbackWebViewport(reason: reason)
+        }
+    }
+
+    func readbackWebViewport(reason: String) {
+        guard rotationContainer != nil, let webView = webView else { return }
+        let js = "(function(){var d=document.createElement('div');d.style.cssText='position:fixed;visibility:hidden;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)';(document.body||document.documentElement).appendChild(d);var cs=getComputedStyle(d);var l=cs.paddingLeft,r=cs.paddingRight;d.remove();return JSON.stringify({iw:innerWidth,ih:innerHeight,sw:screen.width,sh:screen.height,wo:(typeof window.orientation==='undefined'?null:window.orientation),mq:matchMedia('(orientation: landscape)').matches,sal:l,sar:r});})()"
+        webView.evaluateJavaScript(js) { [weak self] result, error in
+            guard let self = self else { return }
+            if let text = result as? String,
+               let data = text.data(using: .utf8),
+               let m = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                self.log30189("[30189] web viewport iw=\(m["iw"] ?? "?") ih=\(m["ih"] ?? "?") sw=\(m["sw"] ?? "?") sh=\(m["sh"] ?? "?") wo=\(m["wo"] ?? "nil") mqL=\(m["mq"] ?? "?") sal=\(m["sal"] ?? "?") sar=\(m["sar"] ?? "?") reason=\(reason)")
+            } else {
+                self.log30189("[30189] web viewport readback failed reason=\(reason) err=\(error?.localizedDescription ?? "nil")")
+            }
+        }
+    }
+
+    /// FloatButton 询问：网页现在是否被转成横着（容器存在且窗口竖）。
+    @objc public func isContentRotatedToLandscape() -> Bool {
+        return rotationContainer != nil && contentRotated
+    }
+
+    /// FloatButton 摆小白点/自画框的父视图：容器在时返回容器，否则返回 view（原行为）。
+    @objc public func floatButtonContainerView() -> UIView {
+        return rotationContainer ?? view!
     }
 }
 

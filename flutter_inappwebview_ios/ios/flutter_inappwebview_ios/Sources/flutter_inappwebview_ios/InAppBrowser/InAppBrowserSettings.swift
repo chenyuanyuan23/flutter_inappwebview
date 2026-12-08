@@ -41,6 +41,9 @@ public class InAppBrowserSettings: ISettings<InAppBrowserWebViewController> {
 
     // 页面尺寸变化（折叠屏开合）时按新尺寸重新摆放小白点
     var relayoutCloseButtonOnResize = false
+
+    // bbtask#30189：竖窗口里把网页+小白点+自画确认框放进同一个转 ±90° 的容器（默认关，关时行为不变）
+    var rotateContentToLandscape = false
     
     override init(){
         super.init()

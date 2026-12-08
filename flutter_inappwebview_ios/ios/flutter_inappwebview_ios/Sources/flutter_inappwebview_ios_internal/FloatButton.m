@@ -514,17 +514,14 @@
 {
     // 初始化对话框
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:text preferredStyle:UIAlertControllerStyleAlert];
-    //    alert.isHeng = isRotationRight;
-    //    alert.nameWithSetterGetter = isRotationRight ? @"1" : @"0";
-    //    [alert setLandscape:@"0"];
-    [alert setLandscape:isRotationRight ? @"1" : @"0"];
-    
+    // bbtask#30189：弹框方向由 UIAlertController+viewc 跟随当前界面方向，这里不再指定。
     __weak typeof(self) weakSelf = self;
     [alert addAction:[UIAlertAction actionWithTitle:confirmText style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
         __strong typeof(self) strongSelf = weakSelf;
         if (strongSelf && otherValue) {
+            // bbtask#30189：点确定即禁小白点，防连点；放在确定分支内，确定但不退出时才不会永久点不了。
+            strongSelf->_viewPot.userInteractionEnabled = NO;
             [(id<FloatButtonHost>)strongSelf->_webCtrl updateOrientation];
-            [alert setLandscape:@"0"];
             // bbtask#28676：宿主接管关闭时不再固定等 0.1s，直接交给宿主先转后收；未接管时原样。
             id host = strongSelf->_webCtrl;
             if ([host respondsToSelector:@selector(isFloatCloseDeferredToHost)] &&

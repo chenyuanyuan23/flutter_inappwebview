@@ -9,10 +9,10 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// bbtask#30189：NSLog + 运行时转交 SLKQaLog +append:（QA 日志）。
+FOUNDATION_EXTERN void SLK30189Log(NSString *line);
+
 @interface UIAlertController (viewc)
-//@property(nonatomic,copy) NSString *nameWithSetterGetter;
--(void)setLandscape:(NSString *)label;
-//@property (nullable, nonatomic, copy) NSString * nnnn;
 @end
 
 NS_ASSUME_NONNULL_END

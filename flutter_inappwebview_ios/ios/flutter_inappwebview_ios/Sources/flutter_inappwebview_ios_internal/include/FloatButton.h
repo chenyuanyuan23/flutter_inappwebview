@@ -19,7 +19,9 @@ typedef void(^floatButtonClickDelegate)(void);
 /// bbtask#30189：网页被转成横着（竖窗口里转 ±90° 容器）时返回 YES；宿主没开该功能返回 NO。
 - (BOOL)isContentRotatedToLandscape;
 /// bbtask#30189：小白点、自画确认框的父视图；开启转容器时返回容器，否则返回宿主的 view。
-- (UIView *)floatButtonContainerView;
+- (nullable UIView *)floatButtonContainerView;
+/// bbtask#30189：转容器坐标下的安全区（按转角把竖窗口的安全区换算到容器的左右上下）。
+- (UIEdgeInsets)floatButtonContainerSafeInsets;
 @end
 
 @interface FloatButton : NSObject

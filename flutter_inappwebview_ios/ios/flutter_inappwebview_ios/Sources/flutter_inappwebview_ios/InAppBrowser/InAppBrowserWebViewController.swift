@@ -1192,7 +1192,7 @@ extension InAppBrowserWebViewController {
         if logged || (changed && sizeChanged) {
             scheduleWebViewportReadback(reason: reason, delay: 0.35)
         }
-        if changed, !isHidden {
+        if (changed || logged), !isHidden {
             // 容器尺寸/转向变了，小白点按容器坐标重摆。
             floatBtn?.restoreVisibility()
         }
@@ -1260,8 +1260,20 @@ extension InAppBrowserWebViewController {
     }
 
     /// FloatButton 摆小白点/自画框的父视图：容器在时返回容器，否则返回 view（原行为）。
-    @objc public func floatButtonContainerView() -> UIView {
-        return rotationContainer ?? view!
+    /// 取不到（页面还没加载或已清理）返回 nil，调用方不摆；不能用 view，清理后取 view 会重建页面。
+    @objc public func floatButtonContainerView() -> UIView? {
+        return rotationContainer ?? viewIfLoaded
+    }
+
+    /// 容器坐标下的安全区：+90° 时 左=竖窗口顶、右=底、上=右、下=左；-90° 时 左=底、右=顶、上=左、下=右；不转时原样。
+    @objc public func floatButtonContainerSafeInsets() -> UIEdgeInsets {
+        guard rotationContainer != nil, let v = viewIfLoaded else { return .zero }
+        let si = v.safeAreaInsets
+        guard contentRotated else { return si }
+        if rotationAngle > 0 {
+            return UIEdgeInsets(top: si.right, left: si.top, bottom: si.left, right: si.bottom)
+        }
+        return UIEdgeInsets(top: si.left, left: si.bottom, bottom: si.right, right: si.top)
     }
 }
 

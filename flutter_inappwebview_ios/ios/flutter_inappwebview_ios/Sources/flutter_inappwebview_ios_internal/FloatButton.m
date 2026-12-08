@@ -150,6 +150,8 @@ static NSString *SLK30189Str(id v) {
 
     // bbtask#30189：自画确认框（转容器里用，随容器同向）
     UIView *_confirmOverlay;
+    // bbtask#30189：点确定后进入收尾，不再把小白点挂回（先转后收、手机转动都会触发重新摆位）。
+    BOOL _closing;
 }
 
 // bbtask#30189：取小白点/自画框的父视图（宿主开了转容器=容器，否则=webCtrl.view，原行为）。
@@ -161,18 +163,27 @@ static NSString *SLK30189Str(id v) {
             return v;
         }
     }
-    return _webCtrl.view;
+    return _webCtrl.viewIfLoaded; // 不用 .view：页面清理后再取会触发 loadView 重建
 }
 
 // 小白点是否挂在转容器里（容器坐标按「横向」摆，不读 isRotationRight）。
 - (BOOL)inBoxMode {
-    return rootView != nil && _webCtrl.view != nil && rootView != _webCtrl.view;
+    return rootView != nil && _webCtrl.viewIfLoaded != nil && rootView != _webCtrl.viewIfLoaded;
+}
+
+// bbtask#30189：宿主给的容器坐标安全区（+90° 玩家左=竖窗口顶部，-90° 取底部）；宿主没有该方法=0。
+- (UIEdgeInsets)boxSafeInsets {
+    id host = _webCtrl;
+    if ([host respondsToSelector:@selector(floatButtonContainerSafeInsets)]) {
+        return [(id<FloatButtonHost>)host floatButtonContainerSafeInsets];
+    }
+    return UIEdgeInsetsZero;
 }
 
 - (CGFloat)resolvedTopSafeInset {
-    // bbtask#30189：转容器里安全区取 0（只留 8 边距）。
+    // bbtask#30189：转容器里按转角换算后的安全区。
     if ([self inBoxMode]) {
-        return 0;
+        return [self boxSafeInsets].top;
     }
     CGFloat topInset = 0;
 
@@ -212,9 +223,9 @@ static NSString *SLK30189Str(id v) {
 }
 
 - (CGFloat)resolvedLeftSafeInset {
-    // bbtask#30189：转容器里安全区取 0（只留 8 边距）。
+    // bbtask#30189：转容器里按转角换算后的安全区。
     if ([self inBoxMode]) {
-        return 0;
+        return [self boxSafeInsets].left;
     }
     CGFloat leftInset = 0;
 
@@ -229,9 +240,9 @@ static NSString *SLK30189Str(id v) {
 }
 
 - (CGFloat)resolvedRightSafeInset {
-    // bbtask#30189：转容器里安全区取 0（只留 8 边距）。
+    // bbtask#30189：转容器里按转角换算后的安全区。
     if ([self inBoxMode]) {
-        return 0;
+        return [self boxSafeInsets].right;
     }
     CGFloat rightInset = 0;
 
@@ -246,9 +257,9 @@ static NSString *SLK30189Str(id v) {
 }
 
 - (CGFloat)resolvedBottomSafeInset {
-    // bbtask#30189：转容器里安全区取 0（只留 8 边距）。
+    // bbtask#30189：转容器里按转角换算后的安全区。
     if ([self inBoxMode]) {
-        return 0;
+        return [self boxSafeInsets].bottom;
     }
     CGFloat bottomInset = 0;
 
@@ -385,7 +396,10 @@ static NSString *SLK30189Str(id v) {
 
 - (void)addFloatButton
 {
-    rootView = [self currentRootView];
+    if (_closing) return;
+    UIView *newRoot = [self currentRootView];
+    if (!newRoot) return; // 页面已清理/未加载，不摆
+    rootView = newRoot;
     CGFloat y = [self portraitButtonY];
     CGRect bounds = [self resolvedRootBounds];
     CGFloat screenW = CGRectGetWidth(bounds);
@@ -512,7 +526,8 @@ static NSString *SLK30189Str(id v) {
     CGRect bounds = [self resolvedRootBounds];
     _viewPot.transform = CGAffineTransformIdentity;
     _viewPot.frame = CGRectMake([self landscapeLeftButtonX], (CGRectGetHeight(bounds) / 2.0) - 16, 32, 32);
-    SLK30189Log([NSString stringWithFormat:@"[30189] float in box x=%.0f y=%.0f box=%.0fx%.0f", CGRectGetMinX(_viewPot.frame), CGRectGetMinY(_viewPot.frame), CGRectGetWidth(bounds), CGRectGetHeight(bounds)]);
+    UIEdgeInsets si = [self boxSafeInsets];
+    SLK30189Log([NSString stringWithFormat:@"[30189] float in box x=%.0f y=%.0f box=%.0fx%.0f inset=%.0f,%.0f,%.0f,%.0f", CGRectGetMinX(_viewPot.frame), CGRectGetMinY(_viewPot.frame), CGRectGetWidth(bounds), CGRectGetHeight(bounds), si.top, si.left, si.bottom, si.right]);
 }
 
 - (void)createCloseButton:(NSDictionary*)dict {
@@ -577,9 +592,11 @@ static NSString *SLK30189Str(id v) {
 
 /// 更新按钮位置（根据方向变化）
 - (void)updatePosition:(BOOL)isLandscape {
-    if (!_viewPot) return;
+    if (!_viewPot || _closing) return;
 
-    rootView = [self currentRootView];
+    UIView *newRoot = [self currentRootView];
+    if (!newRoot) return;
+    rootView = newRoot;
     if ([self inBoxMode]) {
         // bbtask#30189：转容器里不看外部传入的横竖，固定摆容器左侧中间。
         [self updatePangestureRect];
@@ -614,8 +631,10 @@ static NSString *SLK30189Str(id v) {
 
 // 显示关闭小窗口
 - (void)restoreVisibility {
-    rootView = [self currentRootView];
-    if (!_viewPot || !rootView) return;
+    if (!_viewPot || _closing) return;
+    UIView *newRoot = [self currentRootView];
+    if (!newRoot) return;
+    rootView = newRoot;
 
     _viewPot.hidden = NO;
     _viewPot.alpha = 1.0;
@@ -694,6 +713,7 @@ static NSString *SLK30189Str(id v) {
     if (otherValue) {
         // bbtask#30189：点确定即禁小白点，防连点；放在确定分支内，确定但不退出时才不会永久点不了。
         _viewPot.userInteractionEnabled = NO;
+        _closing = YES;
         [(id<FloatButtonHost>)_webCtrl updateOrientation];
         // bbtask#28676：宿主接管关闭时不再固定等 0.1s，直接交给宿主先转后收；未接管时原样。
         id host = _webCtrl;

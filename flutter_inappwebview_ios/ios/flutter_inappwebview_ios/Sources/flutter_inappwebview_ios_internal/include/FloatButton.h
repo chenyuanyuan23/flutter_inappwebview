@@ -22,6 +22,8 @@ typedef void(^floatButtonClickDelegate)(void);
 - (nullable UIView *)floatButtonContainerView;
 /// bbtask#30189：转容器坐标下的安全区（按转角把竖窗口的安全区换算到容器的左右上下）。
 - (UIEdgeInsets)floatButtonContainerSafeInsets;
+/// bbtask#30867：网页视图（WKWebView 所在 view），用于 Duo 展开横握时退出确认框按网页居中；宿主没开返回 nil。
+- (nullable UIView *)floatButtonWebContentView;
 @end
 
 @interface FloatButton : NSObject

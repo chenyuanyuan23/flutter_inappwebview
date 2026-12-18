@@ -1265,6 +1265,11 @@ extension InAppBrowserWebViewController {
         return rotationContainer ?? viewIfLoaded
     }
 
+    /// bbtask#30867：网页视图，Duo 展开横握时退出确认框按它的实际 frame 居中。注意 webView 不是 @objc，不能用 valueForKey 取。
+    @objc public func floatButtonWebContentView() -> UIView? {
+        return webView
+    }
+
     /// 容器坐标下的安全区：+90° 时 左=竖窗口顶、右=底、上=右、下=左；-90° 时 左=底、右=顶、上=左、下=右；不转时原样。
     @objc public func floatButtonContainerSafeInsets() -> UIEdgeInsets {
         guard rotationContainer != nil, let v = viewIfLoaded else { return .zero }

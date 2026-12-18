@@ -5,16 +5,28 @@
 #import "OrientationListener.h"
 #import "UIViewController+webviewViewControl.h"
 #import "UIAlertController+viewc.h"
+#import <objc/message.h>
+
+// bbtask#30867：Duo 展开（宿主 LiveFoldLayoutPlugin 的只读开关）；类或方法不存在（普通 iPhone、其他宿主）恒 NO。
+static BOOL SLK30867HostIsDuoUnfolded(void) {
+    Class c = NSClassFromString(@"LiveFoldLayoutPlugin");
+    SEL s = NSSelectorFromString(@"live30867DuoUnfolded");
+    if (c == nil || ![c respondsToSelector:s]) return NO;
+    return ((BOOL (*)(id, SEL))objc_msgSend)(c, s);
+}
 
 
 // bbtask#30189：转容器里的自画确认框（外观照系统框：黑 0.4 吞触摸，270 宽圆角 14 模糊底，标题粗 17，正文 13，取消/确定各占一半 44 高）。
 @interface SLK30189ConfirmView : UIView
 @property (nonatomic, copy) void (^onConfirm)(void);
 @property (nonatomic, copy) void (^onCancel)(void);
+// bbtask#30867：非 nil 时卡片中心按它的实际 frame 中心每次布局重算（Duo 内横）；nil 保持 30189 原样（整 overlay 居中）。
+@property (nonatomic, weak) UIView *contentView;
 - (instancetype)initWithFrame:(CGRect)frame title:(NSString *)title text:(NSString *)text cancleText:(NSString *)cancleText confirmText:(NSString *)confirmText;
 @end
 
 @implementation SLK30189ConfirmView {
+    CGPoint _last30867Center;
     UIVisualEffectView *_card;
     UILabel *_titleLabel;
     UILabel *_textLabel;
@@ -123,7 +135,17 @@ static NSString *SLK30189Str(id v) {
     _vLine.frame = CGRectMake(cardW / 2 - 0.25, y + 0.5, 0.5, btnH);
     CGFloat cardH = y + 0.5 + btnH;
     _card.bounds = CGRectMake(0, 0, cardW, cardH);
-    _card.center = CGPointMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds));
+    UIView *cv = self.contentView;
+    if (cv != nil && cv.window != nil && cv.window == self.window) {
+        CGRect r = [cv convertRect:cv.bounds toView:self];
+        _card.center = CGPointMake(CGRectGetMidX(r), CGRectGetMidY(r));
+        if (fabs(_card.center.x - _last30867Center.x) > 0.01 || fabs(_card.center.y - _last30867Center.y) > 0.01) {
+            _last30867Center = _card.center;
+            SLK30189Log([NSString stringWithFormat:@"[30867] card center x=%.1f y=%.1f web=%@ overlay=%@", _card.center.x, _card.center.y, NSStringFromCGRect(r), NSStringFromCGRect(self.bounds)]);
+        }
+    } else {
+        _card.center = CGPointMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds));
+    }
 }
 
 @end
@@ -755,7 +777,19 @@ static NSString *SLK30189Str(id v) {
     BOOL useRotated = hostRotated && !presented && [self inBoxMode];
     SLK30189Log([NSString stringWithFormat:@"[30189] confirm style=%@ rot=%d presented=%d", useRotated ? @"rotated" : @"system", hostRotated, presented]);
     if (useRotated) {
-        [self showRotatedConfirm:title text:text cancleText:cancleText confirmText:confirmText callbackIndex:callbackIndex cancleValue:cancleValue otherValue:otherValue];
+        [self showRotatedConfirm:title text:text cancleText:cancleText confirmText:confirmText callbackIndex:callbackIndex cancleValue:cancleValue otherValue:otherValue duoContentCenter:NO];
+        return;
+    }
+    // bbtask#30867：Duo 展开 + 窗口横向（内屏横握）+ 没有别的弹层时，改走自画框并按网页视图实际 frame 居中；闸外（普通 iPhone、外屏、内竖）仍走下面的系统框。
+    BOOL duo = SLK30867HostIsDuoUnfolded();
+    UIWindow *w30867 = rootView.window;
+    BOOL landscape = w30867 != nil && CGRectGetWidth(w30867.bounds) > CGRectGetHeight(w30867.bounds);
+    BOOL useDuoCard = !useRotated && duo && landscape && !presented && rootView != nil;
+    if (duo) {
+        SLK30189Log([NSString stringWithFormat:@"[30867] confirm duo=%d landscape=%d useDuoCard=%d presented=%d win=%.0fx%.0f", duo, landscape, useDuoCard, presented, w30867 ? CGRectGetWidth(w30867.bounds) : 0, w30867 ? CGRectGetHeight(w30867.bounds) : 0]);
+    }
+    if (useDuoCard) {
+        [self showRotatedConfirm:title text:text cancleText:cancleText confirmText:confirmText callbackIndex:callbackIndex cancleValue:cancleValue otherValue:otherValue duoContentCenter:YES];
         return;
     }
 
@@ -781,7 +815,7 @@ static NSString *SLK30189Str(id v) {
     [[self topMostController] presentViewController:alert animated:true completion:nil];
 }
 
-// bbtask#30189：容器里的自画确认框。
+// bbtask#30189：容器里的自画确认框（原签名，转容器路径用，行为不变）。
 - (void)showRotatedConfirm:(NSString*)title
                       text:(NSString*)text
                 cancleText:(NSString*)cancleText
@@ -789,6 +823,19 @@ static NSString *SLK30189Str(id v) {
              callbackIndex:(id)callbackIndex
                cancleValue:(id)cancleValue
                 otherValue:(id)otherValue
+{
+    [self showRotatedConfirm:title text:text cancleText:cancleText confirmText:confirmText callbackIndex:callbackIndex cancleValue:cancleValue otherValue:otherValue duoContentCenter:NO];
+}
+
+// bbtask#30867：duoCenter 为 YES 时卡片中心按网页视图实际 frame 居中（Duo 内横）；NO 保持 30189 原样。
+- (void)showRotatedConfirm:(NSString*)title
+                      text:(NSString*)text
+                cancleText:(NSString*)cancleText
+               confirmText:(NSString*)confirmText
+             callbackIndex:(id)callbackIndex
+               cancleValue:(id)cancleValue
+                otherValue:(id)otherValue
+          duoContentCenter:(BOOL)duoCenter
 {
     if (_confirmOverlay.superview) {
         return; // 不重复弹
@@ -799,6 +846,15 @@ static NSString *SLK30189Str(id v) {
                                                                     cancleText:cancleText
                                                                    confirmText:confirmText];
     overlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    if (duoCenter) {
+        id hostObj = _webCtrl;
+        UIView *web = [hostObj respondsToSelector:@selector(floatButtonWebContentView)] ? [(id<FloatButtonHost>)hostObj floatButtonWebContentView] : nil;
+        if (web != nil) {
+            overlay.contentView = web;
+        } else {
+            SLK30189Log(@"[30867] web view missing, card=overlay center");
+        }
+    }
     __weak typeof(self) weakSelf = self;
     __weak SLK30189ConfirmView *weakOverlay = overlay;
     overlay.onConfirm = ^{

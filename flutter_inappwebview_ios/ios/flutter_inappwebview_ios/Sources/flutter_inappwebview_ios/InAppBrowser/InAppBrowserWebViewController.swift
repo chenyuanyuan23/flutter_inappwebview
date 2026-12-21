@@ -391,6 +391,10 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
     public override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
         holdFrozenSnapshotDuringTransition(to: size, with: coordinator)
+        // bbtask#30867：过渡结束后让开着的系统退出框按此刻样式重判（Duo 外屏开框→展开内横）。
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+            self?.floatBtn?.confirmSizeTransitionDidEnd()
+        }
         if rotationContainer != nil {
             coordinator.animate(alongsideTransition: nil) { [weak self] _ in
                 self?.layoutRotationContainer(reason: "transition")

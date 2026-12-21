@@ -174,6 +174,10 @@ static NSString *SLK30189Str(id v) {
     UIView *_confirmOverlay;
     // bbtask#30189：点确定后进入收尾，不再把小白点挂回（先转后收、手机转动都会触发重新摆位）。
     BOOL _closing;
+    // bbtask#30867：开着的系统退出框（弱引用）+ 7 个参数；窗口过渡结束/呈现完成时按此刻样式重判，该换就换成 Duo 自画框。
+    __weak UIAlertController *_systemAlert30867;
+    NSDictionary *_confirmArgs30867;
+    BOOL _swapping30867;
 }
 
 // bbtask#30189：取小白点/自画框的父视图（宿主开了转容器=容器，否则=webCtrl.view，原行为）。
@@ -610,6 +614,10 @@ static NSString *SLK30189Str(id v) {
     _onFloatButtonClick = nil;
     [_confirmOverlay removeFromSuperview];
     _confirmOverlay = nil;
+    // bbtask#30867：不去 dismiss 系统框（与现状一致），只清引用。
+    _systemAlert30867 = nil;
+    _confirmArgs30867 = nil;
+    _swapping30867 = NO;
 }
 
 /// 更新按钮位置（根据方向变化）
@@ -793,13 +801,40 @@ static NSString *SLK30189Str(id v) {
         return;
     }
 
+    [self presentSystemConfirm30867:title text:text cancleText:cancleText confirmText:confirmText callbackIndex:callbackIndex cancleValue:cancleValue otherValue:otherValue];
+}
+
+// bbtask#30867：系统退出框（原 showConfirmDialog 末段原样搬出），建框后记弱引用和参数供过渡结束后重判。
+- (void)presentSystemConfirm30867:(NSString *)title
+                             text:(NSString *)text
+                       cancleText:(NSString *)cancleText
+                      confirmText:(NSString *)confirmText
+                    callbackIndex:(id)callbackIndex
+                      cancleValue:(id)cancleValue
+                       otherValue:(id)otherValue
+{
     // 初始化对话框
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:text preferredStyle:UIAlertControllerStyleAlert];
     // bbtask#30189：弹框方向由 UIAlertController+viewc 跟随当前界面方向，这里不再指定。
     
+    _systemAlert30867 = alert;
+    _confirmArgs30867 = @{
+        @"title": title ?: [NSNull null],
+        @"text": text ?: [NSNull null],
+        @"cancleText": cancleText ?: [NSNull null],
+        @"confirmText": confirmText ?: [NSNull null],
+        @"callbackIndex": callbackIndex ?: [NSNull null],
+        @"cancleValue": cancleValue ?: [NSNull null],
+        @"otherValue": otherValue ?: [NSNull null],
+    };
+
     __weak typeof(self) weakSelf = self;
     [alert addAction:[UIAlertAction actionWithTitle:confirmText style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
         __strong typeof(self) strongSelf = weakSelf;
+        if (strongSelf) {
+            strongSelf->_systemAlert30867 = nil;
+            strongSelf->_confirmArgs30867 = nil;
+        }
         if (strongSelf && otherValue) {
             [strongSelf confirmTapped:callbackIndex otherValue:otherValue];
         }
@@ -807,12 +842,69 @@ static NSString *SLK30189Str(id v) {
     
     [alert addAction:[UIAlertAction actionWithTitle:cancleText style:UIAlertActionStyleCancel handler:^(UIAlertAction *action){
         __strong typeof(self) strongSelf = weakSelf;
+        if (strongSelf) {
+            strongSelf->_systemAlert30867 = nil;
+            strongSelf->_confirmArgs30867 = nil;
+        }
         if (strongSelf && cancleValue) {
             [strongSelf cancelTapped:callbackIndex cancleValue:cancleValue];
         }
     }]];
     // 弹出对话框
-    [[self topMostController] presentViewController:alert animated:true completion:nil];
+    // bbtask#30867：呈现完成后重判一次（点小白点后很快展开时，过渡结束那刻框还在呈现中会被跳过）。
+    [[self topMostController] presentViewController:alert animated:true completion:^{
+        __strong typeof(self) strongSelf = weakSelf;
+        if (strongSelf) [strongSelf reconcileConfirm30867:@"presented"];
+    }];
+}
+
+- (void)confirmSizeTransitionDidEnd {
+    [self reconcileConfirm30867:@"transition"];
+}
+
+// bbtask#30867：系统退出框开着时窗口变横且 Duo 已展开 → 无动画关掉系统框，改弹居中自画框（单向）。
+// 程序 dismiss 不触发 UIAlertAction handler（不走取消/确定）；换框不经 showConfirmDialog（避免 presented 闸把自己的框当别的弹层、避免多打 [30189] confirm style）。
+- (void)reconcileConfirm30867:(NSString *)reason {
+    UIAlertController *a = _systemAlert30867;
+    if (_closing || _swapping30867 || a == nil || _confirmArgs30867 == nil) return;
+    if (a.presentingViewController == nil || a.isBeingDismissed) return;          // 已关/正在关（含用户刚点按钮）
+    id host = _webCtrl;
+    BOOL hostRotated = [host respondsToSelector:@selector(isContentRotatedToLandscape)] &&
+                       [(id<FloatButtonHost>)host isContentRotatedToLandscape];
+    if (hostRotated) return;                                                     // 转容器（30189），不打日志
+    UIViewController *pvc = _webCtrl.navigationController.presentedViewController;
+    if (pvc != nil && pvc != a) return;                                          // 别的弹层
+    UIView *rv = [self currentRootView] ?: rootView;                             // 局部变量，不写 ivar
+    UIWindow *w = rv.window;
+    BOOL duo = SLK30867HostIsDuoUnfolded();
+    BOOL landscape = w != nil && CGRectGetWidth(w.bounds) > CGRectGetHeight(w.bounds);
+    // reason=transition 时每次都打一行结果；reason=presented 时非 Duo 不打（普通 iPhone 无 [30867] 日志）。
+    BOOL logIt = [reason isEqualToString:@"transition"] || duo;
+    void (^logResult)(NSString *) = ^(NSString *res) {
+        if (!logIt) return;
+        SLK30189Log([NSString stringWithFormat:@"[30867] reconcile reason=%@ duo=%d landscape=%d win=%.0fx%.0f result=%@", reason, duo, landscape, w ? CGRectGetWidth(w.bounds) : 0, w ? CGRectGetHeight(w.bounds) : 0, res]);
+    };
+    if (!landscape) { logResult(@"noop-portrait"); return; }                     // 竖窗口：系统框就是对的
+    if (!duo) { logResult(@"skipped-duo0"); return; }
+    if (rv == nil || rv != _webCtrl.viewIfLoaded) { logResult(@"not-root"); return; } // 只在非转容器 rootView 上换
+    if (a.isBeingPresented || a.transitionCoordinator != nil) { logResult(@"deferred"); return; } // 呈现/过渡中系统会拒 dismiss；呈现中由 present completion 再来
+    logResult(@"swap");
+    NSDictionary *args = _confirmArgs30867;
+    _swapping30867 = YES;
+    __weak typeof(self) weakSelf = self;
+    [a dismissViewControllerAnimated:NO completion:^{
+        __strong typeof(self) s = weakSelf;
+        if (!s) return;
+        s->_swapping30867 = NO;
+        s->_systemAlert30867 = nil;
+        s->_confirmArgs30867 = nil;
+        if (s->_closing) return;
+        s->rootView = [s currentRootView] ?: s->rootView;   // 与 updatePosition 同法，保证自画框挂在当前根视图
+        id (^val)(NSString *) = ^id(NSString *k) { id v = args[k]; return v == [NSNull null] ? nil : v; };
+        [s showRotatedConfirm:val(@"title") text:val(@"text") cancleText:val(@"cancleText") confirmText:val(@"confirmText")
+                callbackIndex:val(@"callbackIndex") cancleValue:val(@"cancleValue") otherValue:val(@"otherValue")
+             duoContentCenter:YES];
+    }];
 }
 
 // bbtask#30189：容器里的自画确认框（原签名，转容器路径用，行为不变）。

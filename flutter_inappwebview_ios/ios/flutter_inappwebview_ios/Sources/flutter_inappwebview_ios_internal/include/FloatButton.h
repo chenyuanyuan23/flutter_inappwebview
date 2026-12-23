@@ -24,6 +24,8 @@ typedef void(^floatButtonClickDelegate)(void);
 - (UIEdgeInsets)floatButtonContainerSafeInsets;
 /// bbtask#30867：网页视图（WKWebView 所在 view），用于 Duo 展开横握时退出确认框按网页居中；宿主没开返回 nil。
 - (nullable UIView *)floatButtonWebContentView;
+/// bbtask#31211：宿主是 iPhone Duo（内外屏都为 YES）；普通机为 NO。
+- (BOOL)isDuoHostBrowser;
 @end
 
 @interface FloatButton : NSObject
@@ -47,6 +49,9 @@ typedef void(^floatButtonClickDelegate)(void);
 
 // bbtask#30867：宿主在窗口尺寸过渡结束时调，开着的系统退出框按此刻样式重判（Duo 外屏开框后展开到内横 → 换成居中自画框）。
 - (void)confirmSizeTransitionDidEnd;
+
+// bbtask#30867：宿主每次重排网页后调，开着的自画框按网页新位置重算中心。
+- (void)webContentDidLayout;
 
 //显示确认框
 - (void)showConfirmDialog:(NSString*)title

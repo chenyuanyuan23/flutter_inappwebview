@@ -234,6 +234,8 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
         }
 
         NSLayoutConstraint.activate(webViewLayoutConstraints)
+        // bbtask#30867：网页约束一改就让开着的自画框重算中心；转容器的排版不走 viewDidLayoutSubviews，靠这里。
+        floatBtn?.webContentDidLayout()
     }
 
     private func isCurrentLandscape() -> Bool {
@@ -414,6 +416,8 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
         if rotationContainer != nil {
             layoutRotationContainer(reason: "layout")
         }
+        // bbtask#30867：侧带改约束只重排网页，这里让开着的自画框重算中心；须在下面尺寸没变就返回之前。
+        floatBtn?.webContentDidLayout()
         // 开合折叠屏时页面尺寸变了但方向没变，小白点还停在旧尺寸算出的位置（内屏右上角
         // 合上后落在外屏右边界外），按新尺寸重新摆一次。
         guard browserSettings?.relayoutCloseButtonOnResize == true else { return }
@@ -1278,6 +1282,11 @@ extension InAppBrowserWebViewController {
     /// bbtask#30867：网页视图，Duo 展开横握时退出确认框按它的实际 frame 居中。注意 webView 不是 @objc，不能用 valueForKey 取。
     @objc public func floatButtonWebContentView() -> UIView? {
         return webView
+    }
+
+    /// bbtask#31211：followHostOrientation 由 GameBrowser 取 isDuo，内外屏都为 true。
+    @objc public func isDuoHostBrowser() -> Bool {
+        return browserSettings?.followHostOrientation == true
     }
 
     /// 容器坐标下的安全区：+90° 时 左=竖窗口顶、右=底、上=右、下=左；-90° 时 左=底、右=顶、上=左、下=右；不转时原样。

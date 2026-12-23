@@ -48,6 +48,9 @@ typedef void(^floatButtonClickDelegate)(void);
 // bbtask#30867：宿主在窗口尺寸过渡结束时调，开着的系统退出框按此刻样式重判（Duo 外屏开框后展开到内横 → 换成居中自画框）。
 - (void)confirmSizeTransitionDidEnd;
 
+// bbtask#30867：宿主每次重排网页后调，开着的自画框按网页新位置重算中心。
+- (void)webContentDidLayout;
+
 //显示确认框
 - (void)showConfirmDialog:(NSString*)title
                      text:(NSString*)text

@@ -27,6 +27,7 @@ static BOOL SLK30867HostIsDuoUnfolded(void) {
 
 @implementation SLK30189ConfirmView {
     CGPoint _last30867Center;
+    CGRect _last30867Web;
     UIVisualEffectView *_card;
     UILabel *_titleLabel;
     UILabel *_textLabel;
@@ -138,10 +139,14 @@ static NSString *SLK30189Str(id v) {
     UIView *cv = self.contentView;
     if (cv != nil && cv.window != nil && cv.window == self.window) {
         CGRect r = [cv convertRect:cv.bounds toView:self];
-        _card.center = CGPointMake(CGRectGetMidX(r), CGRectGetMidY(r));
-        if (fabs(_card.center.x - _last30867Center.x) > 0.01 || fabs(_card.center.y - _last30867Center.y) > 0.01) {
+        // 大厅网页会上移到屏外：上下按露出来的部分居中；左右按整个网页（内竖左边故意伸出 32，游戏按整宽居中）。
+        CGRect v = CGRectIntersection(r, self.bounds);
+        CGFloat cy = CGRectIsEmpty(v) ? CGRectGetMidY(r) : CGRectGetMidY(v);   // 不相交时交集是无穷值，不能拿来算
+        _card.center = CGPointMake(CGRectGetMidX(r), cy);
+        if (fabs(_card.center.x - _last30867Center.x) > 0.01 || fabs(_card.center.y - _last30867Center.y) > 0.01 || !CGRectEqualToRect(r, _last30867Web)) {
             _last30867Center = _card.center;
-            SLK30189Log([NSString stringWithFormat:@"[30867] card center x=%.1f y=%.1f web=%@ overlay=%@", _card.center.x, _card.center.y, NSStringFromCGRect(r), NSStringFromCGRect(self.bounds)]);
+            _last30867Web = r;
+            SLK30189Log([NSString stringWithFormat:@"[30867] card center x=%.1f y=%.1f web=%@ overlay=%@ vis=%.1f~%.1f", _card.center.x, _card.center.y, NSStringFromCGRect(r), NSStringFromCGRect(self.bounds), CGRectGetMinY(v), CGRectGetMaxY(v)]);
         }
     } else {
         _card.center = CGPointMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds));
@@ -860,6 +865,14 @@ static NSString *SLK30189Str(id v) {
 
 - (void)confirmSizeTransitionDidEnd {
     [self reconcileConfirm30867:@"transition"];
+}
+
+// bbtask#30867：网页单独变化（如合上后给右侧栏让位）时弹层自己不会排版，让它重算卡片中心。
+- (void)webContentDidLayout {
+    SLK30189ConfirmView *overlay = (SLK30189ConfirmView *)_confirmOverlay;
+    if (overlay.superview != nil && overlay.contentView != nil) {
+        [overlay setNeedsLayout];
+    }
 }
 
 // bbtask#30867：系统退出框开着时窗口变横且 Duo 已展开 → 无动画关掉系统框，改弹居中自画框（单向）。

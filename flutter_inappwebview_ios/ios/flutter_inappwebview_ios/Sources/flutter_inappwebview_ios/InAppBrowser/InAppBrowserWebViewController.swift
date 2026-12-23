@@ -234,6 +234,8 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
         }
 
         NSLayoutConstraint.activate(webViewLayoutConstraints)
+        // bbtask#30867：网页约束一改就让开着的自画框重算中心；转容器的排版不走 viewDidLayoutSubviews，靠这里。
+        floatBtn?.webContentDidLayout()
     }
 
     private func isCurrentLandscape() -> Bool {
@@ -414,6 +416,8 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
         if rotationContainer != nil {
             layoutRotationContainer(reason: "layout")
         }
+        // bbtask#30867：侧带改约束只重排网页，这里让开着的自画框重算中心；须在下面尺寸没变就返回之前。
+        floatBtn?.webContentDidLayout()
         // 开合折叠屏时页面尺寸变了但方向没变，小白点还停在旧尺寸算出的位置（内屏右上角
         // 合上后落在外屏右边界外），按新尺寸重新摆一次。
         guard browserSettings?.relayoutCloseButtonOnResize == true else { return }

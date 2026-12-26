@@ -211,9 +211,10 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
                     webView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -safeAreaInsets.right)
                 ]
             } else {
-                // bbtask#31049：Duo 竖屏顶边取窗口顶部安全区（外屏 0、内竖 82），浏览器 view 在外屏多报 24
+                // bbtask#31049：Duo 竖屏顶边外屏 0、内竖 82；浏览器 view 在外屏多报 24，小于 40 按 0 算。
+                // S-1226-P18：不取窗口的值。合上时窗口可能晚于页面更新，窗口变了又不会回调这里，网页会停在 82。
                 let isDuoHost = browserSettings?.followHostOrientation == true
-                let portraitTop: CGFloat = isDuoHost ? (view.window?.safeAreaInsets.top ?? safeAreaInsets.top) : safeAreaInsets.top
+                let portraitTop: CGFloat = isDuoHost && safeAreaInsets.top < 40 ? 0 : safeAreaInsets.top
                 if isDuoHost {
                     log30189(String(format: "[31049] portraitTop=%g viewTop=%g winTop=%g", Double(portraitTop), Double(safeAreaInsets.top), Double(view.window?.safeAreaInsets.top ?? -1)))
                 }

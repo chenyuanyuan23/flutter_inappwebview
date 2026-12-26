@@ -26,6 +26,8 @@ typedef void(^floatButtonClickDelegate)(void);
 - (nullable UIView *)floatButtonWebContentView;
 /// bbtask#31211：宿主是 iPhone Duo（内外屏都为 YES）；普通机为 NO。
 - (BOOL)isDuoHostBrowser;
+/// S-1226-P21：iPhone Duo 上的裁切页；普通机、不裁切页（含东方彩票大厅）为 NO。
+- (BOOL)isDuoCutBrowser;
 @end
 
 @interface FloatButton : NSObject

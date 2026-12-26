@@ -248,7 +248,33 @@ static NSString *SLK30189Str(id v) {
     return topInset;
 }
 
+// S-1226-P19/P21：Duo 裁切页按页面尺寸直接定小白点，不看安全区（开合时它可能比尺寸晚到，会先摆错）。
+// 每行：页面宽、高，球左、球顶，拖动时球中心最右。尺寸不在表里、横屏摆法、转容器、其他页面返回 NULL，走原公式。
+// 网页边距表在 InAppBrowserWebViewController.swift 的 duoCutInsets，改一处必须同改另一处。
+- (const CGFloat *)duoCutBallRow {
+    static const CGFloat rows[3][5] = {
+        {466, 678, 350,  36, 366}, // 外屏竖
+        {669, 951, 599,  94, 645}, // 内屏竖
+        {951, 669, 893, 107, 909}, // 内屏横：右侧黑带中线；电量环清空区最低 105，留 2，同彩票大厅
+    };
+    id host = _webCtrl;
+    if (isRotationRight || [self inBoxMode] || ![host respondsToSelector:@selector(isDuoCutBrowser)] ||
+        ![(id<FloatButtonHost>)host isDuoCutBrowser]) return NULL;
+    CGSize s = [self resolvedRootBounds].size;
+    for (int i = 0; i < 3; i++) {
+        if (fabs(s.width - rows[i][0]) < 1 && fabs(s.height - rows[i][1]) < 1) return rows[i];
+    }
+    return NULL;
+}
+
+- (CGFloat)portraitButtonX:(CGFloat)screenW {
+    const CGFloat *row = [self duoCutBallRow];
+    return row ? row[2] : screenW - 70;
+}
+
 - (CGFloat)portraitButtonY {
+    const CGFloat *row = [self duoCutBallRow];
+    if (row) return row[3];
     // Keep the button below status/notch area plus a small touch-friendly gap.
     return [self resolvedTopSafeInset] + 12.0;
 }
@@ -373,6 +399,8 @@ static NSString *SLK30189Str(id v) {
     //防止越界，控制移动范围
     leftMargin = halfW + MAX([self resolvedLeftSafeInset], edgePadding);
     rightMargin = CGRectGetWidth(bounds) - halfW - MAX([self resolvedRightSafeInset], edgePadding);
+    const CGFloat *duoRow = [self duoCutBallRow];
+    if (duoRow) rightMargin = duoRow[4];
     topMargin = MAX(halfH + edgePadding, [self portraitButtonY] + halfH);
 
     CGFloat reservedBottom = MAX([self resolvedBottomSafeInset], edgePadding);
@@ -496,7 +524,7 @@ static NSString *SLK30189Str(id v) {
         }
         else
         {
-            _viewPot.frame = CGRectMake(screenW-70, y, 32, 32);
+            _viewPot.frame = CGRectMake([self portraitButtonX:screenW], y, 32, 32);
             _viewPot.transform = CGAffineTransformIdentity;
         }
         //            break;
@@ -655,7 +683,7 @@ static NSString *SLK30189Str(id v) {
         [_viewPot setTransform:CGAffineTransformMakeRotation(M_PI_2)];
     } else {
         // 竖屏布局：右上角
-        _viewPot.frame = CGRectMake(screenW - 70, y, 32, 32);
+        _viewPot.frame = CGRectMake([self portraitButtonX:screenW], y, 32, 32);
         _viewPot.transform = CGAffineTransformIdentity;
     }
     [self updatePangestureRect];

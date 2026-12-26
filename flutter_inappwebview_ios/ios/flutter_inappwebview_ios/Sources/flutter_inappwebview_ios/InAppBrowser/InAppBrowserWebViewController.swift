@@ -70,6 +70,8 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
     var menuItems: [InAppBrowserMenuItem] = []
     /// 上次按尺寸摆放小白点时的页面尺寸（见 viewDidLayoutSubviews）。
     private var lastFloatButtonLayoutSize: CGSize = .zero
+    /// S-1226-P21：上次按尺寸重算网页边距时的页面尺寸（只有 Duo 裁切页用）。
+    private var lastDuoWebLayoutSize: CGSize = .zero
     private var webViewLayoutConstraints: [NSLayoutConstraint] = []
 
     // MARK: bbtask#30189 横屏=1/强制=0：竖窗口里把网页+小白点+自画框放进同一个转 ±90° 的容器
@@ -200,10 +202,14 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
                 webView.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -rightInset)
             ]
         } else if #available(iOS 11.0, *), isCutTopButtom {
-            let safeAreaInsets = view.safeAreaInsets
-            let isLandscape = isLandscapeOverride ?? isCurrentLandscape()
+            let duoInsets = duoCutInsets()
+            let safeAreaInsets = duoInsets ?? view.safeAreaInsets
+            let isLandscape = duoInsets != nil ? view.bounds.width > view.bounds.height : (isLandscapeOverride ?? isCurrentLandscape())
 
             if isLandscape {
+                if isDuoHostBrowser() {
+                    log30189(String(format: "[31049] landscape viewRight=%g size=%gx%g table=%ld", Double(view.safeAreaInsets.right), Double(view.bounds.width), Double(view.bounds.height), duoInsets == nil ? 0 : 1))
+                }
                 webViewLayoutConstraints = [
                     webView.topAnchor.constraint(equalTo: view.topAnchor),
                     webView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: safeAreaInsets.left),
@@ -216,7 +222,7 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
                 let isDuoHost = browserSettings?.followHostOrientation == true
                 let portraitTop: CGFloat = isDuoHost && safeAreaInsets.top < 40 ? 0 : safeAreaInsets.top
                 if isDuoHost {
-                    log30189(String(format: "[31049] portraitTop=%g viewTop=%g winTop=%g", Double(portraitTop), Double(safeAreaInsets.top), Double(view.window?.safeAreaInsets.top ?? -1)))
+                    log30189(String(format: "[31049] portraitTop=%g viewTop=%g winTop=%g size=%gx%g table=%ld", Double(portraitTop), Double(view.safeAreaInsets.top), Double(view.window?.safeAreaInsets.top ?? -1), Double(view.bounds.width), Double(view.bounds.height), duoInsets == nil ? 0 : 1))
                 }
                 webViewLayoutConstraints = [
                     webView.topAnchor.constraint(equalTo: view.topAnchor, constant: portraitTop),
@@ -237,6 +243,26 @@ public class InAppBrowserWebViewController: UIViewController, InAppBrowserDelega
         NSLayoutConstraint.activate(webViewLayoutConstraints)
         // bbtask#30867：网页约束一改就让开着的自画框重算中心；转容器的排版不走 viewDidLayoutSubviews，靠这里。
         floatBtn?.webContentDidLayout()
+    }
+
+    /// S-1226-P21：Duo 裁切页按页面尺寸取边距，不等安全区（开合、转屏时它可能晚到，网页会先按旧边距排一次）。
+    /// 数值是三种姿态停稳后的安全区；尺寸对不上或不是 Duo 裁切页返回 nil，仍用安全区。
+    /// 小白点的位置表在 FloatButton.m 的 duoCutBallRow，尺寸和边距改一处必须同改另一处。
+    private func duoCutInsets() -> UIEdgeInsets? {
+        guard isDuoCutBrowser() else { return nil }
+        let s = view.bounds.size
+        func near(_ w: CGFloat, _ h: CGFloat) -> Bool { return abs(s.width - w) < 1 && abs(s.height - h) < 1 }
+        if near(466, 678) || near(951, 669) { return UIEdgeInsets(top: 24, left: 0, bottom: 34, right: 84) }
+        if near(669, 951) { return UIEdgeInsets(top: 82, left: 0, bottom: 34, right: 0) }
+        return nil
+    }
+
+    /// S-1226-P21：页面尺寸一变，在同一轮排版前把网页边距换成新姿态的。
+    public override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        guard isDuoCutBrowser(), rotationContainer == nil, view.bounds.size != lastDuoWebLayoutSize else { return }
+        lastDuoWebLayoutSize = view.bounds.size
+        updateWebViewLayoutConstraints()
     }
 
     private func isCurrentLandscape() -> Bool {
@@ -1288,6 +1314,11 @@ extension InAppBrowserWebViewController {
     /// bbtask#31211：followHostOrientation 由 GameBrowser 取 isDuo，内外屏都为 true。
     @objc public func isDuoHostBrowser() -> Bool {
         return browserSettings?.followHostOrientation == true
+    }
+
+    /// S-1226-P21：iPhone Duo 上的裁切页（三方游戏）；东方彩票大厅不裁切，为 false。
+    @objc public func isDuoCutBrowser() -> Bool {
+        return isDuoHostBrowser() && browserSettings?.isCutTopButtom == true
     }
 
     /// 容器坐标下的安全区：+90° 时 左=竖窗口顶、右=底、上=右、下=左；-90° 时 左=底、右=顶、上=左、下=右；不转时原样。
